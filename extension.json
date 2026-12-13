@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "better-work",
+  "name": "Better Work",
+  "version": "1.0.0",
+  "author": "Better Work",
+  "description": "True OLED Movies, Series & Anime cinema experience with unified search, multi-server streaming, and native DownByIt downloads.",
+  "icon": "icon.svg",
+  "entry": "index.html",
+  "files": [
+    "index.html",
+    "styles.css",
+    "app.js",
+    "icon.svg"
+  ],
+  "filesTabTitle": "Library",
+  "showActiveInFiles": true,
+  "theme": {
+    "isDark": true,
+    "background": "#000000",
+    "surface": "#0E0E11",
+    "surfaceSecondary": "#1B1B20",
+    "accent": "#00D4FF",
+    "labelPrimary": "#FFFFFF",
+    "labelSecondary": "#A6A6B2"
+  },
+  "navigation": [
+    {
+      "id": "home",
+      "label": "Cinema",
+      "icon": "movies",
+      "kind": "extension_view",
+      "route": "#/home"
+    },
+    {
+      "id": "search",
+      "label": "Search",
+      "icon": "search",
+      "kind": "extension_view",
+      "route": "#/search"
+    },
+    {
+      "id": "files",
+      "label": "Library",
+      "icon": "files",
+      "kind": "native_files"
+    },
+    {
+      "id": "settings",
+      "label": "Settings",
+      "icon": "settings",
+      "kind": "native_settings"
+    }
+  ]
+}
