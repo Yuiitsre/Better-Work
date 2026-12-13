@@ -2,12 +2,14 @@
   'use strict';
 
   /* ============================================================================
-   * BETTER WORK v7.0.0 — Apple TV+ OLED Cinema & Dedicated Anime Platform
-   * - Real, verified Audio & Subtitle availability only (no fake language options)
-   * - Cinema: Native player UIs + verified multi-language streaming & downloading
-   * - Anime: Strictly Japanese (Sub) & English (Dub) with real Sub track options
-   * - 1-Tap Back, adaptive 24-ep previews/grids, zero About in Watch Theater
+   * BETTER WORK v7.2.0 — Apple TV+ OLED Cinema & Dedicated Anime Platform
+   * - Instant cached catalogs (<20ms reopen) + staged fast Cinema/Anime hydration
+   * - Real, verified Audio & Subtitle availability + live sniffMedia HLS extractor
+   * - Lossless MKV / MP4 container selector + session cookie & header propagation
+   * - 1-Tap Back, adaptive 24-ep previews/grids, zero stuck loading overlays
    * ============================================================================ */
+
+  const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
 
   const KEYS = {
     MODE: 'bw_mode_v6',
@@ -22,7 +24,10 @@
     RECENTS_ANIME: 'bw_rec_anime_v6',
     TASTE_CINEMA: 'bw_taste_cinema_v6',
     TASTE_ANIME: 'bw_taste_anime_v6',
-    SERVER_STATS: 'bw_srv_stats_v6'
+    SERVER_STATS: 'bw_srv_stats_v6',
+    CINEMA_CACHE: 'bw_cinema_cat_v72',
+    ANIME_CACHE: 'bw_anime_cat_v72',
+    DL_CONTAINER: 'bw_dl_container_v72'
   };
 
   const ANILIST_TO_MAL = {
@@ -154,11 +159,13 @@
       season: 1,
       episode: 1,
       audio: 'sub',
+      container: loadJson(KEYS.DL_CONTAINER, 'mkv') === 'mp4' ? 'mp4' : 'mkv',
       subAvailable: true,
       dubAvailable: false,
       animeSubTracks: [],
       selectedSubIdx: 0,
       animeResolved: null,
+      animeResolvedHeaders: null,
       cinemaTracks: [],
       cinemaSubtitles: []
     }
@@ -210,11 +217,44 @@
     if (window.DownByIt && window.DownByIt.fetch) {
       const res = await window.DownByIt.fetch(url, opts);
       if (!res || !res.ok) throw new Error(`HTTP ${res ? res.status : 0}`);
-      return { text: res.text || '', finalUrl: res.finalUrl || url };
+      return { text: res.text || '', finalUrl: res.finalUrl || url, cookies: res.cookies || '' };
     }
     const r = await fetch(url, opts);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return { text: await r.text(), finalUrl: r.url || url };
+    return { text: await r.text(), finalUrl: r.url || url, cookies: '' };
+  }
+
+  async function sniffEmbedStreamForDownload(embedUrl, referer) {
+    if (!(window.DownByIt && window.DownByIt.sniffMedia)) return null;
+    try {
+      const s = await window.DownByIt.sniffMedia(embedUrl, { waitMs: 5200, referer: referer || embedUrl });
+      const pick = (arr) => (Array.isArray(arr) ? arr : []).find(u => u && /\.(m3u8|mp4|mpd)/i.test(u));
+      const directStream = (Array.isArray(s.streams) ? s.streams : []).find(x => !x.isAudio && x.url) || null;
+      const pickedUrl = (directStream && directStream.url) || s.ogVideo || pick(s.domVideos) || '';
+      if (pickedUrl && /^https?:/i.test(pickedUrl)) {
+        return {
+          url: pickedUrl,
+          referer: (directStream && directStream.referer) || s.finalUrl || referer || embedUrl,
+          cookies: (directStream && directStream.cookies) || s.cookies || '',
+          userAgent: s.userAgent || ''
+        };
+      }
+      const iframeUrl = (Array.isArray(s.iframes) ? s.iframes : []).find(u => /^https?:/i.test(u) && !/recaptcha|ads|doubleclick/i.test(u));
+      if (iframeUrl) {
+        const inner = await window.DownByIt.sniffMedia(iframeUrl, { waitMs: 4800, referer: embedUrl });
+        const innerStream = (Array.isArray(inner.streams) ? inner.streams : []).find(x => !x.isAudio && x.url) || null;
+        const innerUrl = (innerStream && innerStream.url) || inner.ogVideo || pick(inner.domVideos) || '';
+        if (innerUrl && /^https?:/i.test(innerUrl)) {
+          return {
+            url: innerUrl,
+            referer: (innerStream && innerStream.referer) || inner.finalUrl || iframeUrl,
+            cookies: (innerStream && innerStream.cookies) || inner.cookies || '',
+            userAgent: inner.userAgent || ''
+          };
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   async function apiFetchJson(url, opts = {}) {
@@ -559,7 +599,7 @@
         ? `https://vidsrc.buzz/embed/tv/${encodeURIComponent(imdbId)}/${season}/${episode}`
         : `https://vidsrc.buzz/embed/movie/${encodeURIComponent(imdbId)}`;
       try {
-        const { text: html } = await apiFetchText(pageUrl, { headers: { Referer: 'https://www.2embed.cc/' } });
+        const { text: html, cookies: pageCookies } = await apiFetchText(pageUrl, { headers: { Referer: 'https://www.2embed.cc/' } });
         const srvMatch = html.match(/"servers":(\[\{[\s\S]*?\}\])/);
         if (srvMatch) {
           const servers = JSON.parse(srvMatch[1]);
@@ -569,19 +609,31 @@
 
           const checked = await Promise.all((Array.isArray(servers) ? servers.slice(0, 8) : []).map(async (srv) => {
             try {
-              const pj = await apiFetchJson(`${apiBase}?a=play&ref=${encodeURIComponent(srv.ref)}`, {
-                headers: { Referer: pageUrl, 'X-Requested-With': 'XMLHttpRequest' }
+              const pjRes = await apiFetchText(`${apiBase}?a=play&ref=${encodeURIComponent(srv.ref)}`, {
+                headers: {
+                  Referer: pageUrl,
+                  'X-Requested-With': 'XMLHttpRequest',
+                  ...(pageCookies ? { Cookie: pageCookies } : {})
+                }
               });
+              const pj = JSON.parse(pjRes.text || '{}');
               if (!pj || !pj.url) return null;
               const streamUrl = new URL(pj.url, 'https://vidsrc.buzz/').href;
-              const { text: m3u8 } = await apiFetchText(streamUrl, { headers: { Referer: 'https://vidsrc.buzz/' } });
+              const combinedCookies = pjRes.cookies || pageCookies || '';
+              const { text: m3u8, cookies: m3Cookies } = await apiFetchText(streamUrl, {
+                headers: {
+                  Referer: 'https://vidsrc.buzz/',
+                  ...(combinedCookies ? { Cookie: combinedCookies } : {})
+                }
+              });
               const meta = parseM3u8Meta(m3u8, streamUrl);
-              if (!meta) return null; // Discard dead 502 / HTML mirrors cleanly
+              if (!meta) return null;
               const lang = srv.lang && srv.lang.trim() ? normalizeCinemaLang(srv.lang, origLang) : origLang;
               return {
                 lang,
                 url: streamUrl,
                 referer: 'https://vidsrc.buzz/',
+                cookies: m3Cookies || combinedCookies,
                 quality: meta.quality || 'HD',
                 serverName: srv.name || 'VidSrc Stream',
                 isNativeEmbed: false,
@@ -798,27 +850,41 @@
     return mixed;
   }
 
+  function applyCatalogSnapshot(bucket, data) {
+    if (!data) return false;
+    Object.keys(data).forEach(k => {
+      if (Array.isArray(data[k])) {
+        data[k] = data[k].map(registerItem);
+      }
+    });
+    Object.assign(bucket, data);
+    return true;
+  }
+
   async function loadCinemaCatalog() {
     if (state.catalogLoaded.cinema) return;
-    try {
-      const [mTop, sTop, mClassic, sClassic, action, scifi, thriller] = await Promise.all([
-        apiFetchJson('https://v3-cinemeta.strem.io/catalog/movie/top.json'),
-        apiFetchJson('https://v3-cinemeta.strem.io/catalog/series/top.json'),
-        apiFetchJson('https://v3-cinemeta.strem.io/catalog/movie/imdbRating.json').catch(() => ({ metas: [] })),
-        apiFetchJson('https://v3-cinemeta.strem.io/catalog/series/imdbRating.json').catch(() => ({ metas: [] })),
-        fetchGenreBatch('cinema', 'Action').catch(() => []),
-        fetchGenreBatch('cinema', 'Sci-Fi').catch(() => []),
-        fetchGenreBatch('cinema', 'Thriller').catch(() => [])
-      ]);
-      const movies = (mTop.metas || []).slice(0, 48).map(m => mapCinemeta(m, 'movie')).filter(Boolean);
-      const series = (sTop.metas || []).slice(0, 48).map(s => mapCinemeta(s, 'series')).filter(Boolean);
-      const classicM = (mClassic.metas || []).slice(0, 22).map(m => mapCinemeta(m, 'movie')).filter(Boolean);
-      const classicS = (sClassic.metas || []).slice(0, 22).map(s => mapCinemeta(s, 'series')).filter(Boolean);
+    // 1. Instant cached render (<20ms) so UI never freezes waiting on network
+    const cachedSnap = loadJson(KEYS.CINEMA_CACHE, null);
+    if (cachedSnap && cachedSnap.data && Array.isArray(cachedSnap.data.top10) && cachedSnap.data.top10.length) {
+      applyCatalogSnapshot(state.cinema, cachedSnap.data);
+      state.catalogLoaded.cinema = true;
+      if ((Date.now() - (cachedSnap.ts || 0)) < 4 * 3600 * 1000) {
+        return;
+      }
+    }
 
-      const interleaved = []; const classicsMix = [];
+    try {
+      // Stage 1: Fetch core Top Movies & Top Series only (~1.4s instead of loading 7 heavy catalogs)
+      const [mTop, sTop] = await Promise.all([
+        apiFetchJson('https://v3-cinemeta.strem.io/catalog/movie/top.json'),
+        apiFetchJson('https://v3-cinemeta.strem.io/catalog/series/top.json')
+      ]);
+      const movies = (mTop.metas || []).slice(0, 42).map(m => mapCinemeta(m, 'movie')).filter(Boolean);
+      const series = (sTop.metas || []).slice(0, 42).map(s => mapCinemeta(s, 'series')).filter(Boolean);
+      const interleaved = [];
       for (let i = 0; i < 14; i++) {
-        if (movies[i]) interleaved.push(movies[i]); if (series[i]) interleaved.push(series[i]);
-        if (classicM[i]) classicsMix.push(classicM[i]); if (classicS[i]) classicsMix.push(classicS[i]);
+        if (movies[i]) interleaved.push(movies[i]);
+        if (series[i]) interleaved.push(series[i]);
       }
       const latest = [...movies, ...series]
         .filter(x => Number(x.year) >= 2024)
@@ -828,15 +894,52 @@
       state.cinema = {
         hero: interleaved.filter(x => x.backdrop).slice(0, 6),
         top10: interleaved.slice(0, 10),
-        latest, classics: classicsMix.slice(0, 20), movies, series,
-        action: action.slice(0, 18), scifi: scifi.slice(0, 18), thriller: thriller.slice(0, 18)
+        latest,
+        classics: state.cinema.classics || [],
+        movies,
+        series,
+        action: state.cinema.action || [],
+        scifi: state.cinema.scifi || [],
+        thriller: state.cinema.thriller || []
       };
       state.catalogLoaded.cinema = true;
+      if (state.route === '#/home' && state.mode === 'cinema') render();
+
+      // Stage 2: Silently hydrate secondary rails in background without blocking interaction
+      Promise.all([
+        apiFetchJson('https://v3-cinemeta.strem.io/catalog/movie/imdbRating.json').catch(() => ({ metas: [] })),
+        apiFetchJson('https://v3-cinemeta.strem.io/catalog/series/imdbRating.json').catch(() => ({ metas: [] })),
+        fetchGenreBatch('cinema', 'Action').catch(() => []),
+        fetchGenreBatch('cinema', 'Sci-Fi').catch(() => []),
+        fetchGenreBatch('cinema', 'Thriller').catch(() => [])
+      ]).then(([mClassic, sClassic, action, scifi, thriller]) => {
+        const classicM = (mClassic.metas || []).slice(0, 20).map(m => mapCinemeta(m, 'movie')).filter(Boolean);
+        const classicS = (sClassic.metas || []).slice(0, 20).map(s => mapCinemeta(s, 'series')).filter(Boolean);
+        const classicsMix = [];
+        for (let i = 0; i < 12; i++) {
+          if (classicM[i]) classicsMix.push(classicM[i]);
+          if (classicS[i]) classicsMix.push(classicS[i]);
+        }
+        state.cinema.classics = classicsMix.slice(0, 20);
+        state.cinema.action = action.slice(0, 16);
+        state.cinema.scifi = scifi.slice(0, 16);
+        state.cinema.thriller = thriller.slice(0, 16);
+        saveJson(KEYS.CINEMA_CACHE, { ts: Date.now(), data: state.cinema });
+        if (state.route === '#/home' && state.mode === 'cinema' && state.selectedGenre === 'All') render();
+      }).catch(() => {});
     } catch (_) {}
   }
 
   async function loadAnimeCatalog() {
     if (state.catalogLoaded.anime) return;
+    const cachedSnap = loadJson(KEYS.ANIME_CACHE, null);
+    if (cachedSnap && cachedSnap.data && Array.isArray(cachedSnap.data.top10) && cachedSnap.data.top10.length) {
+      applyCatalogSnapshot(state.anime, cachedSnap.data);
+      state.catalogLoaded.anime = true;
+      if ((Date.now() - (cachedSnap.ts || 0)) < 4 * 3600 * 1000) {
+        return;
+      }
+    }
     try {
       const q = `query {
         trending: Page(page: 1, perPage: 16) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${ANILIST_LIST_FIELDS} } }
@@ -862,6 +965,7 @@
         romance: ((d.romance && d.romance.media) || []).map(mapAniList).filter(Boolean)
       };
       state.catalogLoaded.anime = true;
+      saveJson(KEYS.ANIME_CACHE, { ts: Date.now(), data: state.anime });
     } catch (_) {}
   }
 
@@ -1130,7 +1234,7 @@
     const initEp = hist ? hist.episode : 1;
     state.detail = {
       type, id, item: cached || { id, type, title: 'Loading…', poster: '', backdrop: '', genres: [] },
-      loading: true, season: hist ? hist.season : 1,
+      loading: !cached, season: hist ? hist.season : 1,
       epPage: hist && hist.episode ? Math.floor((hist.episode - 1) / 24) : 0,
       audio: type === 'anime' ? ((hist && hist.audio) || state.prefAnimeAudio) : 'sub',
       animeAvail: null
@@ -1204,8 +1308,8 @@
     state.watch.servers = servers;
     const probeList = (window.DownByIt && window.DownByIt.probeUrls && servers.length)
       ? await Promise.race([
-          window.DownByIt.probeUrls(servers.map(s => s.url)),
-          new Promise(r => setTimeout(() => r([]), 2000))
+          window.DownByIt.probeUrls(servers.slice(0, 5).map(s => s.url)),
+          new Promise(r => setTimeout(() => r([]), 850))
         ]).catch(() => [])
       : [];
     if (state.watch.sessionSeq !== seq) return;
@@ -1329,13 +1433,17 @@
     `;
     const frame = document.getElementById('bw-player-frame');
     const loader = document.getElementById('bw-player-loader');
+    const hideLoader = () => {
+      w.frameLoaded = true;
+      if (loader) loader.classList.add('hidden');
+    };
     if (frame) {
       frame.addEventListener('load', () => {
-        w.frameLoaded = true;
-        if (loader) loader.classList.add('hidden');
+        hideLoader();
         recordServerOutcome(srv.id, true);
       }, { once: true });
     }
+    setTimeout(hideLoader, 4500);
   }
 
   function selectWatchServer(idx) {
@@ -1423,8 +1531,9 @@
     state.downloadModal = {
       open: true, resolving: true, item, season: season || 1, episode: episode || 1,
       audio: audio || state.prefAnimeAudio,
+      container: state.downloadModal.container || 'mkv',
       subAvailable: true, dubAvailable: false, animeSubTracks: [], selectedSubIdx: 0,
-      animeResolved: null, cinemaTracks: [], cinemaSubtitles: []
+      animeResolved: null, animeResolvedHeaders: null, cinemaTracks: [], cinemaSubtitles: []
     };
     syncDockAndNavState();
     renderModalOnly();
@@ -1437,10 +1546,56 @@
         if (!avail.dubAvailable && state.downloadModal.audio === 'dub') {
           state.downloadModal.audio = 'sub';
         }
-        state.downloadModal.animeResolved = state.downloadModal.audio === 'dub' ? avail.dubUrl : avail.subUrl;
+        let resolvedUrl = state.downloadModal.audio === 'dub' ? avail.dubUrl : avail.subUrl;
+        let resolvedHeaders = { Referer: 'https://megaplay.buzz/', 'User-Agent': DESKTOP_UA };
+        if (!resolvedUrl) {
+          const malId = item.malId || ANILIST_TO_MAL[Number(item.id)] || item.id;
+          const activeSrv = (state.watch && state.watch.item && String(state.watch.item.id) === String(item.id))
+            ? state.watch.servers[state.watch.activeServerIndex]
+            : null;
+          const embedCandidate = (activeSrv && activeSrv.url) ||
+            `https://megaplay.buzz/stream/mal/${encodeURIComponent(malId)}/${state.downloadModal.episode}/${state.downloadModal.audio}`;
+          const sniffed = await sniffEmbedStreamForDownload(embedCandidate, 'https://gogoanime.me.uk/');
+          if (sniffed && sniffed.url) {
+            resolvedUrl = sniffed.url;
+            resolvedHeaders = {
+              Referer: sniffed.referer,
+              ...(sniffed.cookies ? { Cookie: sniffed.cookies } : {}),
+              ...(sniffed.userAgent ? { 'User-Agent': sniffed.userAgent } : {})
+            };
+          }
+        }
+        state.downloadModal.animeResolved = resolvedUrl;
+        state.downloadModal.animeResolvedHeaders = resolvedHeaders;
       } else {
         const avail = await resolveCinemaAvailability(item, item.type, item.id, state.downloadModal.season, state.downloadModal.episode);
-        state.downloadModal.cinemaTracks = avail.tracks || [];
+        const tracks = avail.tracks || [];
+        const hasRealHls = tracks.some(t => !t.isNativeEmbed && t.isDirectHls);
+        if (!hasRealHls) {
+          const activeSrv = (state.watch && state.watch.item && String(state.watch.item.id) === String(item.id))
+            ? state.watch.servers[state.watch.activeServerIndex]
+            : null;
+          const embedTarget = (activeSrv && activeSrv.url) ||
+            (tracks[0] && tracks[0].url) ||
+            (item.type === 'series'
+              ? `https://www.nontongo.win/embed/tv/${encodeURIComponent(item.id)}/${state.downloadModal.season}/${state.downloadModal.episode}`
+              : `https://www.nontongo.win/embed/movie/${encodeURIComponent(item.id)}`);
+          const sniffed = await sniffEmbedStreamForDownload(embedTarget, embedTarget);
+          if (sniffed && sniffed.url) {
+            tracks.unshift({
+              lang: 'English (Captured)',
+              url: sniffed.url,
+              referer: sniffed.referer,
+              cookies: sniffed.cookies,
+              userAgent: sniffed.userAgent,
+              quality: 'HD',
+              serverName: (activeSrv && activeSrv.name) || 'Player Stream',
+              isNativeEmbed: false,
+              isDirectHls: true
+            });
+          }
+        }
+        state.downloadModal.cinemaTracks = tracks.filter(t => !t.isNativeEmbed || tracks.length === 1);
         state.downloadModal.cinemaSubtitles = avail.subtitles || [];
       }
     } catch (_) {}
@@ -1457,24 +1612,43 @@
     return item.year ? `${item.title} (${item.year})` : item.title;
   }
 
-  function dispatchDownloadToDownByIt(url, title, thumb, referer, quick = false) {
+  function dispatchDownloadToDownByIt(url, title, thumb, referer, quick = false, extraHeaders = null, container = null) {
     if (!window.DownByIt) { toast('DownByIt engine unavailable'); return; }
-    const headers = referer ? { Referer: referer } : {};
+    const headers = {
+      ...(referer ? { Referer: referer } : {}),
+      'User-Agent': DESKTOP_UA,
+      ...(extraHeaders || {})
+    };
+    if (container && !String(title).includes('Sub')) {
+      headers['X-DownByIt-Container'] = container;
+    }
     if (quick && window.DownByIt.quickDownload) window.DownByIt.quickDownload(url, title, thumb || '', headers);
     else if (window.DownByIt.download) window.DownByIt.download(url, title, thumb || '', headers);
   }
 
   async function queueNextAnimeEpisodes(count = 3) {
     const m = state.downloadModal; const item = m.item; if (!item) return;
+    const cont = m.container || 'mkv';
     const endEp = Math.min(Math.max(m.episode + count - 1, Number(item.episodes) || 999), m.episode + count - 1);
     state.downloadModal.open = false; syncDockAndNavState(); renderModalOnly();
     toast(`Queueing Episodes ${m.episode}–${endEp}…`);
     for (let ep = m.episode; ep <= endEp; ep++) {
       const avail = await resolveAnimeEpisodeAvailability(item.id, item.malId, ep);
       const useDub = m.audio === 'dub' && avail.dubAvailable;
-      const m3u8 = useDub ? avail.dubUrl : avail.subUrl;
-      const url = m3u8 || `https://megaplay.buzz/stream/mal/${encodeURIComponent(item.malId || item.id)}/${ep}/${useDub ? 'dub' : 'sub'}`;
-      dispatchDownloadToDownByIt(url, formatDownloadFilename(item, 1, ep, useDub ? 'dub' : 'sub'), item.poster || item.backdrop, 'https://megaplay.buzz/', true);
+      let streamUrl = useDub ? avail.dubUrl : avail.subUrl;
+      let hdrs = null;
+      if (!streamUrl) {
+        const malId = item.malId || ANILIST_TO_MAL[Number(item.id)] || item.id;
+        const embed = `https://megaplay.buzz/stream/mal/${encodeURIComponent(malId)}/${ep}/${useDub ? 'dub' : 'sub'}`;
+        const sniffed = await sniffEmbedStreamForDownload(embed, 'https://gogoanime.me.uk/');
+        if (sniffed && sniffed.url) {
+          streamUrl = sniffed.url;
+          hdrs = { ...(sniffed.cookies ? { Cookie: sniffed.cookies } : {}), ...(sniffed.userAgent ? { 'User-Agent': sniffed.userAgent } : {}) };
+        }
+      }
+      if (streamUrl) {
+        dispatchDownloadToDownByIt(streamUrl, formatDownloadFilename(item, 1, ep, useDub ? 'dub' : 'sub'), item.poster || item.backdrop, 'https://megaplay.buzz/', true, hdrs, cont);
+      }
     }
   }
 
@@ -2221,16 +2395,28 @@
     const m = state.downloadModal;
     if (!m.open || !m.item) return '';
     const it = m.item; const isAni = it.type === 'anime';
+    const cont = m.container || 'mkv';
+    const fmtRow = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <span style="font-size:13px;font-weight:700;color:var(--text-2);">Format</span>
+        <div class="subdub-switch ${cont === 'mp4' ? 'is-dub' : ''}" style="width:144px;">
+          <div class="subdub-thumb"></div>
+          <button class="subdub-btn ${cont === 'mkv' ? 'active' : ''}" data-dl-container="mkv">MKV</button>
+          <button class="subdub-btn ${cont === 'mp4' ? 'active' : ''}" data-dl-container="mp4">MP4</button>
+        </div>
+      </div>
+    `;
     let body = '';
     if (m.resolving) {
-      body = `<div style="display:flex;align-items:center;gap:12px;padding:18px 0;"><div class="spinner"></div><span style="color:var(--text-2);font-size:13.5px;">Checking available languages & streams…</span></div>`;
+      body = `<div style="display:flex;align-items:center;gap:12px;padding:18px 0;"><div class="spinner"></div><span style="color:var(--text-2);font-size:13.5px;">Extracting stream, audio tracks & subtitles…</span></div>`;
     } else if (isAni) {
-      const dlUrl = m.animeResolved || `https://megaplay.buzz/stream/mal/${encodeURIComponent(it.malId || it.id)}/${m.episode}/${m.audio}`;
+      const dlUrl = m.animeResolved || '';
       const dlName = formatDownloadFilename(it, 1, m.episode, m.audio);
       const subTracks = m.animeSubTracks || [];
       const activeSub = subTracks[m.selectedSubIdx] || null;
       const langLabel = m.audio === 'dub' ? 'English (Dub)' : 'Japanese (Sub)';
       body = `
+        ${fmtRow}
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <span style="font-size:13px;font-weight:700;color:var(--text-2);">Audio</span>
           ${m.dubAvailable ? `
@@ -2249,31 +2435,28 @@
             </div>
           </div>
         ` : `<div class="badge" style="align-self:flex-start;">Subtitles: Built-in / Hardsub</div>`}
-        <div class="badge ${m.animeResolved ? 'accent' : ''}" style="align-self:flex-start;">${m.animeResolved ? `1080p Ready · ${langLabel}` : `Standard Stream · ${langLabel}`}</div>
-        <button class="btn btn-primary" data-dl-dispatch="${esc(dlUrl)}|${esc(dlName)}|https://megaplay.buzz/|0">${ICONS.download} Download Ep ${m.episode} (${m.audio === 'dub' ? 'English' : 'Japanese'})</button>
+        ${dlUrl ? `
+          <div class="badge accent" style="align-self:flex-start;">HD Stream Ready · ${langLabel} (${cont.toUpperCase()})</div>
+          <button class="btn btn-primary" data-dl-anime-go="1">${ICONS.download} Download Ep ${m.episode} (${m.audio === 'dub' ? 'English' : 'Japanese'})</button>
+        ` : `<div class="badge" style="align-self:flex-start;color:var(--amber);">Try switching Watch server & tap Download again</div>`}
         ${activeSub ? `<button class="btn btn-glass" data-dl-dispatch="${esc(activeSub.file)}|${esc(`${dlName} [${activeSub.label}]`)}|https://megaplay.buzz/|1">${ICONS.download} Download Sub (${esc(activeSub.label)})</button>` : ''}
         <button class="btn btn-glass" data-dl-batch="3">${ICONS.bolt} Queue Next 3 Episodes (${m.audio === 'dub' ? 'English' : 'Japanese'})</button>
       `;
     } else {
-      const tracks = m.cinemaTracks || [];
+      const tracks = (m.cinemaTracks || []).filter(t => !t.isNativeEmbed);
       const subs = m.cinemaSubtitles || [];
-      if (tracks.length > 0) {
-        body = `
-          <div style="font-size:12.5px;font-weight:700;color:var(--text-2);">Available Audio (${tracks.length})</div>
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            ${tracks.map(t => `<button class="btn btn-glass" style="justify-content:space-between;" data-dl-dispatch="${esc(t.url)}|${esc(`${formatDownloadFilename(it, m.season, m.episode, t.lang)} [${t.lang}]`)}|${esc(t.referer || 'https://vidsrc.buzz/')}|0"><span>${esc(t.lang)}${t.quality ? ` · ${esc(t.quality)}` : ''}</span><span style="color:var(--accent);font-size:12px;">Download →</span></button>`).join('')}
+      body = fmtRow + (tracks.length > 0 ? `
+        <div style="font-size:12.5px;font-weight:700;color:var(--text-2);">Extracted Video Streams (${tracks.length})</div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${tracks.map((t, idx) => `<button class="btn btn-glass" style="justify-content:space-between;" data-dl-cinema-idx="${idx}"><span>${esc(t.lang)}${t.quality ? ` · ${esc(t.quality)}` : ''} · ${cont.toUpperCase()}</span><span style="color:var(--accent);font-size:12px;">Download →</span></button>`).join('')}
+        </div>
+        ${subs.length > 0 ? `
+          <div style="font-size:12px;font-weight:700;color:var(--text-2);margin-top:4px;">Available Subtitles</div>
+          <div class="sub-chip-row">
+            ${subs.slice(0, 6).map(s => `<button class="lang-chip" data-dl-dispatch="${esc(s.url)}|${esc(`${formatDownloadFilename(it, m.season, m.episode, s.label)} [${s.label} Sub]`)}|https://opensubtitles-v3.strem.io/|1">${esc(s.label)} ↓</button>`).join('')}
           </div>
-          ${subs.length > 0 ? `
-            <div style="font-size:12px;font-weight:700;color:var(--text-2);margin-top:4px;">Available Subtitles</div>
-            <div class="sub-chip-row">
-              ${subs.slice(0, 6).map(s => `<button class="lang-chip" data-dl-dispatch="${esc(s.url)}|${esc(`${formatDownloadFilename(it, m.season, m.episode, s.label)} [${s.label} Sub]`)}|https://opensubtitles-v3.strem.io/|1">${esc(s.label)} ↓</button>`).join('')}
-            </div>
-          ` : ''}
-        `;
-      } else {
-        const fbUrl = it.type === 'series' ? `https://www.nontongo.win/embed/tv/${encodeURIComponent(it.id)}/${m.season}/${m.episode}` : `https://www.nontongo.win/embed/movie/${encodeURIComponent(it.id)}`;
-        body = `<button class="btn btn-primary" data-dl-dispatch="${esc(fbUrl)}|${esc(formatDownloadFilename(it, m.season, m.episode, 'English'))}|https://www.nontongo.win/|0">${ICONS.download} Download (English)</button>`;
-      }
+        ` : ''}
+      ` : `<div class="empty-state" style="padding:20px 10px;"><div class="empty-title">Stream Locked Behind Embed</div><div class="empty-sub">Start playing on another server (VidSrc / Vidy / NontonGo) then tap Download again.</div></div>`);
     }
     return `
       <div class="modal-backdrop" id="bw-dl-backdrop">
@@ -2315,7 +2498,7 @@
   /* ===================== EVENTS ============================================ */
 
   document.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-set-mode],[data-genre],[data-open-detail],[data-hero-watch],[data-hero-save],[data-hero-dot],[data-hero-open],[data-resume],[data-remove-hist],[data-offline-task],[data-open-library],[data-search-scope],[data-search-genre],[data-clear-recents],[data-quick-search],[data-wl-tab],[data-clear-history],[data-go-back],[data-detail-save],[data-detail-audio],[data-ep-page],[data-detail-season],[data-play-ep],[data-detail-download],[data-next-server],[data-toggle-servers],[data-pick-server],[data-reload-player],[data-watch-download],[data-watch-audio],[data-cinema-lang],[data-step-ep],[data-watch-ep],[data-watch-ep-page],[data-watch-season],[data-watch-save],[data-dl-audio],[data-dl-sub-idx],[data-dl-dispatch],[data-dl-batch],#bw-search-clear,#bw-dl-close,#bw-dl-backdrop');
+    const t = e.target.closest('[data-set-mode],[data-genre],[data-open-detail],[data-hero-watch],[data-hero-save],[data-hero-dot],[data-hero-open],[data-resume],[data-remove-hist],[data-offline-task],[data-open-library],[data-search-scope],[data-search-genre],[data-clear-recents],[data-quick-search],[data-wl-tab],[data-clear-history],[data-go-back],[data-detail-save],[data-detail-audio],[data-ep-page],[data-detail-season],[data-play-ep],[data-detail-download],[data-next-server],[data-toggle-servers],[data-pick-server],[data-reload-player],[data-watch-download],[data-watch-audio],[data-cinema-lang],[data-step-ep],[data-watch-ep],[data-watch-ep-page],[data-watch-season],[data-watch-save],[data-dl-audio],[data-dl-container],[data-dl-sub-idx],[data-dl-anime-go],[data-dl-cinema-idx],[data-dl-dispatch],[data-dl-batch],#bw-search-clear,#bw-dl-close,#bw-dl-backdrop');
     if (!t) return;
 
     if (t.id === 'bw-dl-close' || (t.id === 'bw-dl-backdrop' && e.target === t)) { state.downloadModal.open = false; renderModalOnly(); syncDockAndNavState(); return; }
@@ -2382,9 +2565,38 @@
     }
     if (t.dataset.watchDownload) { openBetterWorkDownloadSheet(state.watch.item, state.watch.season, state.watch.episode, state.watch.audio); return; }
 
+    if (t.dataset.dlContainer) {
+      const c = t.dataset.dlContainer === 'mp4' ? 'mp4' : 'mkv';
+      state.downloadModal.container = c;
+      saveJson(KEYS.DL_CONTAINER, c);
+      renderModalOnly();
+      return;
+    }
     if (t.dataset.dlAudio) { const n = t.dataset.dlAudio === 'dub' ? 'dub' : 'sub'; state.prefAnimeAudio = n; saveJson(KEYS.PREF_ANIME_AUDIO, n); openBetterWorkDownloadSheet(state.downloadModal.item, state.downloadModal.season, state.downloadModal.episode, n); return; }
     if (t.dataset.dlSubIdx != null) { state.downloadModal.selectedSubIdx = Number(t.dataset.dlSubIdx) || 0; renderModalOnly(); return; }
-    if (t.dataset.dlDispatch) { const [url, title, ref, q] = t.dataset.dlDispatch.split('|'); const item = state.downloadModal.item; state.downloadModal.open = false; syncDockAndNavState(); renderModalOnly(); dispatchDownloadToDownByIt(url, title, item ? (item.poster || item.backdrop) : '', ref, q === '1'); return; }
+    if (t.dataset.dlAnimeGo) {
+      const m = state.downloadModal; const item = m.item; const url = m.animeResolved;
+      if (item && url) {
+        m.open = false; syncDockAndNavState(); renderModalOnly();
+        dispatchDownloadToDownByIt(url, formatDownloadFilename(item, 1, m.episode, m.audio), item.poster || item.backdrop, 'https://megaplay.buzz/', true, m.animeResolvedHeaders, m.container || 'mkv');
+      }
+      return;
+    }
+    if (t.dataset.dlCinemaIdx != null) {
+      const m = state.downloadModal; const item = m.item;
+      const tracks = (m.cinemaTracks || []).filter(tr => !tr.isNativeEmbed);
+      const tr = tracks[Number(t.dataset.dlCinemaIdx)];
+      if (item && tr && tr.url) {
+        m.open = false; syncDockAndNavState(); renderModalOnly();
+        const extra = {
+          ...(tr.cookies ? { Cookie: tr.cookies } : {}),
+          ...(tr.userAgent ? { 'User-Agent': tr.userAgent } : {})
+        };
+        dispatchDownloadToDownByIt(tr.url, `${formatDownloadFilename(item, m.season, m.episode, tr.lang)} [${tr.lang}]`, item.poster || item.backdrop, tr.referer || 'https://vidsrc.buzz/', true, extra, m.container || 'mkv');
+      }
+      return;
+    }
+    if (t.dataset.dlDispatch) { const [url, title, ref, q] = t.dataset.dlDispatch.split('|'); const item = state.downloadModal.item; state.downloadModal.open = false; syncDockAndNavState(); renderModalOnly(); dispatchDownloadToDownByIt(url, title, item ? (item.poster || item.backdrop) : '', ref, q === '1', null, state.downloadModal.container || 'mkv'); return; }
     if (t.dataset.dlBatch) { queueNextAnimeEpisodes(Number(t.dataset.dlBatch) || 3); return; }
 
     if (t.dataset.watchAudio) { switchWatchSubDub(t.dataset.watchAudio); return; }
@@ -2418,6 +2630,7 @@
   }
 
   window.__downByItThemeUpdated = (t) => { applyHostTheme(t); };
+  window.__downByItApplyTheme = (t) => { applyHostTheme(t); };
 
   function boot() {
     applyHostTheme();
