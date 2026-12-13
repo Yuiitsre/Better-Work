@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "better-work",
   "name": "Better Work",
-  "version": "7.2.0",
+  "version": "7.2.1",
   "author": "Better Work",
   "description": "Fast Apple TV+ Cinema & Anime player with instant cached catalogs, MKV/MP4 stream extraction, SUB/DUB switcher, subtitles, and offline library.",
   "icon": "icon.png",
@@ -21,18 +21,6 @@
     "dockStyle": "floating",
     "dockPlacement": "bottom"
   },
-  "runtimeDependencies": [
-    {
-      "id": "ytdlp-ffmpeg-engine",
-      "name": "Universal Engine (yt-dlp + FFmpeg)",
-      "packageName": "com.ilovehuman.downbyit.engine",
-      "version": "1.0.0",
-      "downloadUrl": "https://github.com/Yuiitsre/jubilant-memory/releases/download/engine-v1.0.0/downbyit-engine.apk",
-      "serviceAction": "com.ilovehuman.downbyit.ACTION_MEDIA_ENGINE",
-      "sizeHint": "~111 MB",
-      "optional": true
-    }
-  ],
   "theme": {
     "isDark": true,
     "background": "#000000",
