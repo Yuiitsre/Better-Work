@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "better-work",
   "name": "Better Work",
-  "version": "5.1.0",
+  "version": "6.0.0",
   "author": "Better Work",
-  "description": "Apple TV+ inspired True OLED Cinema & Anime player with custom HLS skin, dedicated Anikoto/Cinema servers, SUB/DUB captions, inline episode previews, landscape fullscreen, and DownByIt downloads.",
+  "description": "Apple TV+ inspired True OLED Cinema & Anime player using dedicated server players (NontonGo, Vidy, Anikoto, Megaplay), animated SUB/DUB switcher, adaptive episode previews, landscape fullscreen, and DownByIt downloads.",
   "icon": "icon.png",
   "entry": "index.html",
   "files": [
@@ -19,9 +19,9 @@
   "theme": {
     "isDark": true,
     "background": "#000000",
-    "surface": "#0C0C0F",
-    "surfaceSecondary": "#18181E",
-    "accent": "#00D4FF",
+    "surface": "#0C0C0E",
+    "surfaceSecondary": "#1C1C1E",
+    "accent": "#0A84FF",
     "labelPrimary": "#FFFFFF",
     "labelSecondary": "#9E9EAA"
   },

@@ -1,17 +1,17 @@
 :root {
   --bg: #000000;
-  --surface: #0B0B0F;
-  --surface-2: #16161C;
-  --surface-3: #22222B;
-  --glass: rgba(16, 16, 22, 0.84);
+  --surface: #0C0C0E;
+  --surface-2: #18181B;
+  --surface-3: #242429;
+  --glass: rgba(20, 20, 24, 0.84);
   --glass-border: rgba(255, 255, 255, 0.12);
   --hairline: rgba(255, 255, 255, 0.08);
-  --accent: #00D4FF;
-  --accent-soft: rgba(0, 212, 255, 0.16);
-  --accent-glow: rgba(0, 212, 255, 0.28);
+  --accent: #0A84FF;
+  --accent-soft: rgba(10, 132, 255, 0.16);
+  --accent-glow: rgba(10, 132, 255, 0.24);
   --text: #FFFFFF;
-  --text-2: #A4A4B2;
-  --text-3: #6C6C7B;
+  --text-2: #A1A1AA;
+  --text-3: #6E6E77;
   --green: #30D158;
   --amber: #FFD60A;
   --red: #FF453A;
@@ -25,9 +25,9 @@
 }
 
 body.mode-anime {
-  --accent: #B37CFF;
-  --accent-soft: rgba(179, 124, 255, 0.18);
-  --accent-glow: rgba(179, 124, 255, 0.30);
+  --accent: #BF5AF2;
+  --accent-soft: rgba(191, 90, 242, 0.18);
+  --accent-glow: rgba(191, 90, 242, 0.28);
 }
 
 * {
@@ -156,6 +156,67 @@ body.mode-anime .slide-switch-thumb {
 }
 
 .slide-switch-btn.active { color: #050507; }
+
+/* Prominent SUB / DUB Animated Pill inside Watch Controls */
+.subdub-switch {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  padding: 2.5px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  width: 108px;
+  flex-shrink: 0;
+}
+
+.subdub-thumb {
+  position: absolute;
+  top: 2.5px;
+  bottom: 2.5px;
+  left: 2.5px;
+  width: calc(50% - 2.5px);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  transition: transform 0.24s var(--ease-spring);
+  z-index: 1;
+}
+
+.subdub-switch.is-dub .subdub-thumb {
+  transform: translateX(100%);
+}
+
+.subdub-btn {
+  position: relative;
+  z-index: 2;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding: 5.5px 6px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: color 0.18s ease;
+}
+
+.subdub-btn.active {
+  color: #050507;
+}
+
+.audio-badge-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  background: var(--accent-soft);
+  color: var(--accent);
+  vertical-align: middle;
+}
 
 /* ======================== HERO SPOTLIGHT ======================== */
 .hero-wrap {
