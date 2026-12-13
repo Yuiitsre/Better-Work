@@ -1116,6 +1116,104 @@ body.mode-anime .slide-switch-thumb {
   border-bottom: 1px solid var(--hairline);
 }
 
+.watch-ep-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.watch-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+.watch-controls-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+}
+
+.watch-controls-icons {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.ep-num-btn.watched {
+  border-color: rgba(48, 209, 88, 0.35);
+  color: #B4F8C8;
+}
+
+.ep-num-btn.active {
+  background: var(--accent);
+  color: #000000;
+  border-color: transparent;
+}
+
+.ep-row.watched {
+  border-color: rgba(48, 209, 88, 0.25);
+}
+
+.ep-watched-dot {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--green);
+}
+
+.fullscreen-corner-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 6;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.68);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+
+.fullscreen-corner-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+.hist-del-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.hist-del-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+
 .server-status-pill {
   display: inline-flex;
   align-items: center;

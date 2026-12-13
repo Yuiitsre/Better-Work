@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "better-work",
   "name": "Better Work",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "author": "Better Work",
-  "description": "True OLED Cinema & Anime player with seamless Cinema/Anime switcher, direct ad-free HLS playback, multi-server auto-failover, fuzzy search, Wishlist, and native DownByIt downloads.",
+  "description": "True OLED Cinema & Anime player with top Cinema/Anime slider, direct ad-free HLS playback, landscape fullscreen, smart recommendations, episode tracking, Wishlist & DownByIt downloads.",
   "icon": "icon.png",
   "entry": "index.html",
   "files": [
