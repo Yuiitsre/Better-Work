@@ -157,7 +157,7 @@ body.mode-anime .slide-switch-thumb {
 
 .slide-switch-btn.active { color: #050507; }
 
-/* Prominent SUB / DUB Animated Pill inside Watch Controls */
+/* Prominent Language Animated Pill inside Watch Controls & Detail */
 .subdub-switch {
   position: relative;
   display: inline-grid;
@@ -167,7 +167,7 @@ body.mode-anime .slide-switch-thumb {
   border-radius: var(--radius-pill);
   background: var(--surface-2);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  width: 108px;
+  width: 152px;
   flex-shrink: 0;
 }
 
@@ -193,17 +193,68 @@ body.mode-anime .slide-switch-thumb {
   border: none;
   background: transparent;
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.01em;
   padding: 5.5px 6px;
   border-radius: var(--radius-pill);
   cursor: pointer;
+  white-space: nowrap;
   transition: color 0.18s ease;
 }
 
 .subdub-btn.active {
   color: #050507;
+}
+
+.lang-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.lang-bar::-webkit-scrollbar { display: none; }
+
+.lang-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  flex-shrink: 0;
+}
+
+.lang-chip {
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: all 0.18s var(--ease-spring);
+}
+.lang-chip.active {
+  background: var(--accent);
+  color: #050507;
+  border-color: transparent;
+}
+.lang-chip.readonly {
+  cursor: default;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.sub-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .audio-badge-pill {

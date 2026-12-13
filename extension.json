@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "better-work",
   "name": "Better Work",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "author": "Better Work",
   "description": "Apple TV+ inspired True OLED Cinema & Anime player using dedicated server players (NontonGo, Vidy, Anikoto, Megaplay), animated SUB/DUB switcher, adaptive episode previews, landscape fullscreen, and DownByIt downloads.",
   "icon": "icon.png",
