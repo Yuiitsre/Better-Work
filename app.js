@@ -2409,7 +2409,18 @@
     }
   });
 
+  function applyHostTheme(themeObj) {
+    const t = themeObj || (window.DownByIt && window.DownByIt.getTheme ? window.DownByIt.getTheme() : null);
+    if (!t) return;
+    const mode = t.mode || (t.isDark ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', mode);
+    document.documentElement.style.colorScheme = t.isDark ? 'dark' : 'light';
+  }
+
+  window.__downByItThemeUpdated = (t) => { applyHostTheme(t); };
+
   function boot() {
+    applyHostTheme();
     if (window.DownByIt && window.DownByIt.getDownloads) state.downloads = window.DownByIt.getDownloads();
     syncDockAndNavState();
     handleRouteChange();
@@ -2417,6 +2428,7 @@
 
   window.addEventListener('hashchange', handleRouteChange);
   window.addEventListener('downbyit-ready', () => {
+    applyHostTheme();
     if (window.DownByIt && window.DownByIt.getDownloads) state.downloads = window.DownByIt.getDownloads();
     syncDockAndNavState();
   });
