@@ -312,7 +312,6 @@ body.mode-anime .slide-switch-thumb {
   gap: 8px;
   overflow-x: auto;
   padding: 12px var(--pad-x) 4px;
-  scroll-padding-left: var(--pad-x);
   scrollbar-width: none;
 }
 .genre-strip::-webkit-scrollbar { display: none; }
@@ -377,9 +376,12 @@ body.mode-anime .slide-switch-thumb {
   gap: 12px;
   overflow-x: auto;
   padding: 4px var(--pad-x) 8px;
-  scroll-padding-left: var(--pad-x);
   scrollbar-width: none;
-  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+.rail::after {
+  content: "";
+  flex: 0 0 8px;
 }
 .rail::-webkit-scrollbar { display: none; }
 
@@ -388,7 +390,6 @@ body.mode-anime .slide-switch-thumb {
   width: 124px;
   min-width: 124px;
   max-width: 124px;
-  scroll-snap-align: start;
   cursor: pointer;
 }
 
@@ -467,8 +468,7 @@ body.mode-anime .slide-switch-thumb {
   align-items: flex-end;
   flex: 0 0 auto;
   cursor: pointer;
-  scroll-snap-align: start;
-  padding-left: 4px;
+  padding-left: 2px;
 }
 
 .top10-num {
@@ -504,7 +504,6 @@ body.mode-anime .slide-switch-thumb {
   background: var(--surface);
   border: 1px solid var(--hairline);
   cursor: pointer;
-  scroll-snap-align: start;
   position: relative;
 }
 

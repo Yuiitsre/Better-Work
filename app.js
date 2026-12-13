@@ -2,7 +2,7 @@
   'use strict';
 
   /* ============================================================================
-   * BETTER WORK v5.0.0 — Apple TV+ OLED Cinema & Dedicated Anime Extension
+   * BETTER WORK v5.1.0 — Apple TV+ OLED Cinema & Dedicated Anime Extension
    * ============================================================================ */
 
   const KEYS = {
@@ -520,14 +520,14 @@
     } catch (_) { return []; }
   }
 
-  // Strictly separated server lists: Anime uses ONLY dedicated anime servers; Cinema uses ONLY cinema servers!
+  // Strictly separated server lists: Anime uses ONLY dedicated anime players (built-in quality/CC UI); Cinema uses ONLY cinema servers!
   function buildDedicatedAnimeServers(anilistId, malId, episode, audio) {
     const resolvedMal = malId || ANILIST_TO_MAL[Number(anilistId)] || String(anilistId);
     const cat = audio === 'dub' ? 'dub' : 'sub';
     return [
       { id: 'anikoto_hd', name: 'Anikoto HD', tag: `Primary · ${cat.toUpperCase()}`, tier: 0, kind: 'iframe', url: `https://gogoanime.me.uk/newplayer.php?mal_id=${encodeURIComponent(resolvedMal)}&ep=${episode}&category=${cat}` },
+      { id: 'megaplay_hd', name: 'Megaplay HD', tag: `Quality & CC · ${cat.toUpperCase()}`, tier: 1, kind: 'iframe', url: `https://megaplay.buzz/stream/mal/${encodeURIComponent(resolvedMal)}/${episode}/${cat}?autostart=true` },
       { id: 'hd2_gogo', name: 'HD 2 (Gogo)', tag: 'Fast CDN', tier: 1, kind: 'iframe', url: `https://gogoanime.me.uk/newplayer.php?mal_id=${encodeURIComponent(resolvedMal)}&ep=${episode}&category=${cat}&mirror=beta` },
-      { id: 'megaplay_hd', name: 'Megaplay HD', tag: 'Anime Player', tier: 1, kind: 'iframe', url: `https://megaplay.buzz/stream/mal/${encodeURIComponent(resolvedMal)}/${episode}/${cat}?autostart=true` },
       { id: 'vidlink_anime', name: 'VidLink Anime', tag: 'Cloud', tier: 2, kind: 'iframe', url: `https://vidlink.pro/anime/${encodeURIComponent(anilistId)}/${episode}/${cat}` }
     ];
   }
@@ -552,15 +552,14 @@
     ];
   }
 
-  function scoreServer(server, probe, failedIds, isAnime, hasDubCaptionsNeed) {
+  function scoreServer(server, probe, failedIds, isAnime) {
     if (failedIds && failedIds.has(server.id)) return -9999;
 
     if (isAnime) {
-      // On DUB when user wants captions, prefer Anikoto Direct (HLS + CC) if available; otherwise Anikoto HD is #1 Primary!
-      if (hasDubCaptionsNeed && server.kind === 'hls') return 1800;
-      if (server.id === 'anikoto_hd') return (probe && probe.reachable === false) ? 200 : 1700;
-      if (server.kind === 'hls') return 1550;
-      let sc = server.tier === 1 ? 500 : 300;
+      // Anime always uses dedicated anime player embeds with full native quality/caption UI (Anikoto HD #1 -> Megaplay HD -> HD 2 Gogo -> VidLink)
+      if (server.id === 'anikoto_hd') return (probe && probe.reachable === false) ? 200 : 1800;
+      if (server.id === 'megaplay_hd') return (probe && probe.reachable === false) ? 180 : 1600;
+      let sc = server.tier === 1 ? 600 : 350;
       if (probe && probe.reachable) sc += 300 + Math.max(0, 150 - Math.round((probe.latencyMs || 600) / 5));
       return sc;
     }
@@ -1106,8 +1105,9 @@
       ? buildDedicatedAnimeServers(id, item ? item.malId : null, state.watch.episode, state.watch.audio)
       : buildDedicatedCinemaServers(id, type, state.watch.season, state.watch.episode);
 
+    // For watching: Anime uses its dedicated rich player UIs (Anikoto HD, Megaplay HD, HD 2 Gogo, VidLink); Cinema resolves Direct HLS + Apple HUD
     const directPromise = isAni
-      ? resolveAnimeDirectAndCaptions(id, item ? item.malId : null, state.watch.episode, state.watch.audio)
+      ? Promise.resolve({ streams: [], subtitles: [] })
       : resolveDirectCinemaStreams(id, type, state.watch.season, state.watch.episode)
           .then(async streams => ({
             streams,
@@ -1132,15 +1132,13 @@
     if (Array.isArray(probeList)) probeList.forEach(p => { if (p && p.url) pMap[p.url] = p; });
     state.watch.probeMap = pMap;
 
-    // Anime prioritizes dedicated Anikoto HD + Anikoto Direct + Gogo/Megaplay; Cinema prioritizes Direct HLS + Cinema servers
     state.watch.servers = isAni
-      ? [embeds[0], ...directStreams, ...embeds.slice(1)]
+      ? embeds
       : [...directStreams, ...embeds];
 
-    const needDubCaptions = isAni && state.watch.audio === 'dub' && state.prefCaptions && state.watch.subtitles.length > 0;
     let bestIdx = 0; let bestSc = -Infinity;
     state.watch.servers.forEach((srv, idx) => {
-      const sc = scoreServer(srv, pMap[srv.url], state.watch.failedIds, isAni, needDubCaptions);
+      const sc = scoreServer(srv, pMap[srv.url], state.watch.failedIds, isAni);
       if (sc > bestSc) { bestSc = sc; bestIdx = idx; }
     });
 
@@ -1364,11 +1362,10 @@
     const cur = w.servers[w.activeServerIndex];
     if (cur) { w.failedIds.add(cur.id); recordServerOutcome(cur.id, false); }
     const isAni = w.type === 'anime';
-    const needDubCC = isAni && w.audio === 'dub' && state.prefCaptions && w.subtitles.length > 0;
     let bestIdx = -1; let bestSc = -Infinity;
     w.servers.forEach((s, i) => {
       if (i === w.activeServerIndex) return;
-      const sc = scoreServer(s, w.probeMap[s.url], w.failedIds, isAni, needDubCC);
+      const sc = scoreServer(s, w.probeMap[s.url], w.failedIds, isAni);
       if (sc > bestSc) { bestSc = sc; bestIdx = i; }
     });
     if (bestIdx === -1) { w.failedIds.clear(); bestIdx = (w.activeServerIndex + 1) % w.servers.length; }
