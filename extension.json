@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "better-work",
   "name": "Better Work",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "author": "Better Work",
-  "description": "True OLED Cinema & Anime player with top Cinema/Anime slider, direct ad-free HLS playback, landscape fullscreen, smart recommendations, episode tracking, Wishlist & DownByIt downloads.",
+  "description": "Apple TV+ inspired True OLED Cinema & Anime player with custom HLS skin, dedicated Anikoto/Cinema servers, SUB/DUB captions, inline episode previews, landscape fullscreen, and DownByIt downloads.",
   "icon": "icon.png",
   "entry": "index.html",
   "files": [

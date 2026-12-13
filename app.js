@@ -2,23 +2,24 @@
   'use strict';
 
   /* ============================================================================
-   * BETTER WORK v4.0.0 — True OLED Cinema & Anime Platform for DownByIt
+   * BETTER WORK v5.0.0 — Apple TV+ OLED Cinema & Dedicated Anime Extension
    * ============================================================================ */
 
   const KEYS = {
-    MODE: 'bw_mode_v4',
-    PREF_ANIME_AUDIO: 'bw_pref_anime_audio_v4',
-    PREF_CINEMA_AUDIO: 'bw_pref_cinema_audio_v4',
-    WL_CINEMA: 'bw_wl_cinema_v4',
-    WL_ANIME: 'bw_wl_anime_v4',
-    HIST_CINEMA: 'bw_hist_cinema_v4',
-    HIST_ANIME: 'bw_hist_anime_v4',
-    WATCHED_EPS: 'bw_watched_eps_v4',
-    RECENTS_CINEMA: 'bw_rec_cinema_v4',
-    RECENTS_ANIME: 'bw_rec_anime_v4',
-    TASTE_CINEMA: 'bw_taste_cinema_v4',
-    TASTE_ANIME: 'bw_taste_anime_v4',
-    SERVER_STATS: 'bw_srv_stats_v4'
+    MODE: 'bw_mode_v5',
+    PREF_ANIME_AUDIO: 'bw_pref_anime_audio_v5',
+    PREF_CINEMA_AUDIO: 'bw_pref_cinema_audio_v5',
+    PREF_CAPTIONS: 'bw_pref_captions_v5',
+    WL_CINEMA: 'bw_wl_cinema_v5',
+    WL_ANIME: 'bw_wl_anime_v5',
+    HIST_CINEMA: 'bw_hist_cinema_v5',
+    HIST_ANIME: 'bw_hist_anime_v5',
+    WATCHED_EPS: 'bw_watched_eps_v5',
+    RECENTS_CINEMA: 'bw_rec_cinema_v5',
+    RECENTS_ANIME: 'bw_rec_anime_v5',
+    TASTE_CINEMA: 'bw_taste_cinema_v5',
+    TASTE_ANIME: 'bw_taste_anime_v5',
+    SERVER_STATS: 'bw_srv_stats_v5'
   };
 
   const ANILIST_TO_MAL = {
@@ -42,6 +43,7 @@
 
   const ICONS = {
     play: '<svg viewBox="0 0 24 24"><path d="M8 5.14v14l11-7-11-7z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>',
     plus: '<svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>',
     check: '<svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>',
     back: '<svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>',
@@ -63,6 +65,7 @@
     mode: loadJson(KEYS.MODE, 'cinema') === 'anime' ? 'anime' : 'cinema',
     prefAnimeAudio: loadJson(KEYS.PREF_ANIME_AUDIO, 'sub') === 'dub' ? 'dub' : 'sub',
     prefCinemaAudio: loadJson(KEYS.PREF_CINEMA_AUDIO, 'English') || 'English',
+    prefCaptions: loadJson(KEYS.PREF_CAPTIONS, true) !== false,
     route: window.location.hash || '#/home',
     lastOriginTabRoute: '#/home',
     heroIndex: 0,
@@ -72,22 +75,8 @@
     genreLoading: false,
 
     catalogLoaded: { cinema: false, anime: false },
-    cinema: {
-      hero: [],
-      top10: [],
-      latest: [],
-      classics: [],
-      movies: [],
-      series: []
-    },
-    anime: {
-      hero: [],
-      top10: [],
-      airing: [],
-      popular: [],
-      classics: [],
-      movies: []
-    },
+    cinema: { hero: [], top10: [], latest: [], classics: [], movies: [], series: [], action: [], scifi: [], thriller: [] },
+    anime: { hero: [], top10: [], airing: [], popular: [], classics: [], movies: [], action: [], fantasy: [], romance: [] },
 
     itemCache: new Map(),
     detailCache: new Map(),
@@ -146,9 +135,13 @@
       frameLoaded: false,
       drawerOpen: false,
       hlsInstance: null,
+      hlsLevels: [],
+      activeLevel: -1,
       subtitles: [],
       activeSubIdx: -1,
       playbackSpeed: 1,
+      hudTimer: null,
+      hudVisible: true,
       sessionSeq: 0
     },
 
@@ -167,34 +160,30 @@
   /* ============================== STORAGE & UTILS ========================== */
 
   function loadJson(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch (_) {
-      return fallback;
-    }
+    try { const r = localStorage.getItem(key); return r ? JSON.parse(r) : fallback; } catch (_) { return fallback; }
   }
-
   function saveJson(key, val) {
     try { localStorage.setItem(key, JSON.stringify(val)); } catch (_) {}
   }
 
   function esc(str) {
     return String(str == null ? '' : str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
   function stripHtml(text) {
     return String(text || '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   }
 
-  function cacheKey(type, id) {
-    return `${type}:${id}`;
+  function fmtTime(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`;
   }
+
+  function cacheKey(type, id) { return `${type}:${id}`; }
 
   function registerItem(item) {
     if (!item || !item.id || !item.type) return item;
@@ -207,7 +196,8 @@
       poster: item.poster || prev.poster || '',
       backdrop: item.backdrop || prev.backdrop || item.poster || prev.poster || '',
       genres: (item.genres && item.genres.length) ? item.genres : (prev.genres || []),
-      description: item.description || prev.description || ''
+      description: item.description || prev.description || '',
+      streamingEpisodes: (item.streamingEpisodes && item.streamingEpisodes.length) ? item.streamingEpisodes : (prev.streamingEpisodes || [])
     };
     state.itemCache.set(key, merged);
     return merged;
@@ -234,41 +224,26 @@
   }
 
   function proxyUrl(targetUrl, referer) {
-    if (window.DownByIt && window.DownByIt.proxyUrl) {
-      return window.DownByIt.proxyUrl(targetUrl, referer || '');
-    }
-    return targetUrl;
+    return (window.DownByIt && window.DownByIt.proxyUrl) ? window.DownByIt.proxyUrl(targetUrl, referer || '') : targetUrl;
   }
 
-  /* ===================== WATCHED EPISODES & PREFS ========================== */
+  /* ===================== WATCHED EPISODES & TASTE ENGINE =================== */
 
   function epWatchedKey(type, id, season, ep) {
     return type === 'series' ? `series:${id}:${season}:${ep}` : `${type}:${id}:${ep}`;
   }
-
   function markEpisodeWatched(type, id, season, ep) {
     if (!id) return;
     state.watchedEps[epWatchedKey(type, id, season, ep)] = Date.now();
     saveJson(KEYS.WATCHED_EPS, state.watchedEps);
   }
-
   function isEpisodeWatched(type, id, season, ep) {
     return Boolean(state.watchedEps[epWatchedKey(type, id, season, ep)]);
   }
 
-  /* ===================== RECOMMENDATIONS & SEPARATED LISTS ================= */
-
-  function activeWatchlist() {
-    return state.mode === 'anime' ? state.watchlistAnime : state.watchlistCinema;
-  }
-
-  function activeHistory() {
-    return state.mode === 'anime' ? state.historyAnime : state.historyCinema;
-  }
-
-  function activeRecents() {
-    return state.mode === 'anime' ? state.recentsAnime : state.recentsCinema;
-  }
+  function activeWatchlist() { return state.mode === 'anime' ? state.watchlistAnime : state.watchlistCinema; }
+  function activeHistory() { return state.mode === 'anime' ? state.historyAnime : state.historyCinema; }
+  function activeRecents() { return state.mode === 'anime' ? state.recentsAnime : state.recentsCinema; }
 
   function recordTaste(item, weight = 1) {
     if (!item) return;
@@ -285,10 +260,7 @@
     const bag = state.mode === 'anime' ? state.tasteAnime : state.tasteCinema;
     const hist = activeHistory();
     const wl = activeWatchlist();
-    const excludeIds = new Set([
-      ...excludeList.map(x => String(x.id)),
-      ...hist.slice(0, 3).map(x => String(x.id))
-    ]);
+    const excludeIds = new Set([...excludeList.map(x => String(x.id)), ...hist.slice(0, 3).map(x => String(x.id))]);
 
     const seen = new Set();
     const scored = [];
@@ -297,11 +269,11 @@
       seen.add(String(it.id));
       let sc = (parseFloat(it.rating) || 7.0) * 6;
       for (const g of it.genres || []) sc += (bag[g.toLowerCase()] || 0) * 5;
-      if (wl.some(w => String(w.id) === String(it.id))) sc += 4;
+      if (wl.some(w => String(w.id) === String(it.id))) sc += 5;
       scored.push({ it, sc });
     }
     scored.sort((a, b) => b.sc - a.sc);
-    return scored.slice(0, 14).map(x => x.it);
+    return scored.slice(0, 18).map(x => x.it);
   }
 
   function getBecauseYouWatched(pool) {
@@ -323,7 +295,7 @@
       }
     }
     picks.sort((a, b) => b.sc - a.sc);
-    return picks.length >= 3 ? { title: anchor.title, items: picks.slice(0, 12).map(x => x.it) } : null;
+    return picks.length >= 3 ? { title: anchor.title, items: picks.slice(0, 16).map(x => x.it) } : null;
   }
 
   function isAnimeDownload(task) {
@@ -342,13 +314,7 @@
     document.body.classList.toggle('mode-anime', state.mode === 'anime');
     if (window.DownByIt && window.DownByIt.setNavigation) {
       window.DownByIt.setNavigation([
-        {
-          id: 'home',
-          label: state.mode === 'anime' ? 'Anime' : 'Cinema',
-          icon: state.mode === 'anime' ? 'sparkles' : 'movies',
-          kind: 'extension_view',
-          route: '#/home'
-        },
+        { id: 'home', label: state.mode === 'anime' ? 'Anime' : 'Cinema', icon: state.mode === 'anime' ? 'sparkles' : 'movies', kind: 'extension_view', route: '#/home' },
         { id: 'search', label: 'Search', icon: 'search', kind: 'extension_view', route: '#/search' },
         { id: 'watchlist', label: 'My List', icon: 'bookmark', kind: 'extension_view', route: '#/watchlist' },
         { id: 'files', label: 'Library', icon: 'files', kind: 'native_files' },
@@ -371,7 +337,7 @@
     }
   }
 
-  /* ===================== FUZZY SEARCH (mode-scoped) ======================== */
+  /* ===================== FUZZY SEARCH ====================================== */
 
   function normalizeText(str) {
     return String(str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -379,19 +345,14 @@
 
   function levenshtein(a, b, maxDist = 2) {
     if (Math.abs(a.length - b.length) > maxDist) return maxDist + 1;
-    const lenA = a.length;
-    const lenB = b.length;
-    let prev = new Array(lenB + 1);
-    let curr = new Array(lenB + 1);
+    const lenA = a.length; const lenB = b.length;
+    let prev = new Array(lenB + 1); let curr = new Array(lenB + 1);
     for (let j = 0; j <= lenB; j++) prev[j] = j;
     for (let i = 1; i <= lenA; i++) {
-      curr[0] = i;
-      let rowMin = i;
+      curr[0] = i; let rowMin = i;
       for (let j = 1; j <= lenB; j++) {
-        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-        const val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
-        curr[j] = val;
-        if (val < rowMin) rowMin = val;
+        const val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        curr[j] = val; if (val < rowMin) rowMin = val;
       }
       if (rowMin > maxDist) return maxDist + 1;
       const tmp = prev; prev = curr; curr = tmp;
@@ -405,7 +366,6 @@
     const title = normalizeText(item.title);
     const alt = normalizeText(item.altTitle || '');
     const genres = normalizeText((item.genres || []).join(' '));
-
     if (title === q || alt === q) return 1000;
     if (title.startsWith(q)) return 860 - Math.min(100, title.length - q.length);
     if (alt && alt.startsWith(q)) return 800;
@@ -414,8 +374,7 @@
 
     const qTokens = q.split(' ').filter(Boolean);
     const tTokens = `${title} ${alt}`.trim().split(' ').filter(Boolean);
-    let tokenScore = 0;
-    let matchedCount = 0;
+    let tokenScore = 0; let matched = 0;
     for (const qt of qTokens) {
       let best = 0;
       for (const tt of tTokens) {
@@ -423,52 +382,45 @@
         if (tt.startsWith(qt)) best = Math.max(best, 130);
         else if (qt.length >= 3) {
           const d = levenshtein(qt, tt, qt.length >= 6 ? 2 : 1);
-          if (d === 1) best = Math.max(best, 95);
-          else if (d === 2) best = Math.max(best, 60);
+          if (d === 1) best = Math.max(best, 95); else if (d === 2) best = Math.max(best, 60);
         }
       }
       if (best === 0 && genres.includes(qt)) best = 45;
-      if (best > 0) matchedCount++;
+      if (best > 0) matched++;
       tokenScore += best;
     }
-    if (matchedCount === 0) return 0;
-    return tokenScore + (matchedCount === qTokens.length ? 140 : 0) + Math.round((parseFloat(item.rating) || 0) * 4);
+    if (matched === 0) return 0;
+    return tokenScore + (matched === qTokens.length ? 140 : 0) + Math.round((parseFloat(item.rating) || 0) * 4);
   }
 
-  /* ===================== DIRECT STREAMING RESOLVERS ======================== */
+  /* ===================== SEPARATED STREAMING RESOLVERS ===================== */
 
   async function decryptMegaplayEnc(encStr) {
     const keyBytes = new Uint8Array(32);
     const rawKey = new TextEncoder().encode('i?LMTAx0Q6,:}50U');
     keyBytes.set(rawKey.subarray(0, Math.min(32, rawKey.length)));
     const ivBytes = new TextEncoder().encode("W0;27ToaUpl_P%'c");
-
     let b64 = String(encStr || '').replace(/-/g, '+').replace(/_/g, '/');
     while (b64.length % 4 !== 0) b64 += '=';
     const bin = atob(b64);
     const encBytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) encBytes[i] = bin.charCodeAt(i);
-
     const cryptoKey = await window.crypto.subtle.importKey('raw', keyBytes, { name: 'AES-CBC' }, false, ['decrypt']);
     const plainBuf = await window.crypto.subtle.decrypt({ name: 'AES-CBC', iv: ivBytes }, cryptoKey, encBytes);
     return JSON.parse(new TextDecoder().decode(plainBuf));
   }
 
+  // Strictly CINEMA direct HLS + multi-audio extractor (vidsrc.buzz)
   async function resolveDirectCinemaStreams(imdbId, type, season, episode) {
-    const isSeries = type === 'series';
-    const pageUrl = isSeries
+    const pageUrl = type === 'series'
       ? `https://vidsrc.buzz/embed/tv/${encodeURIComponent(imdbId)}/${season}/${episode}`
       : `https://vidsrc.buzz/embed/movie/${encodeURIComponent(imdbId)}`;
-
     try {
-      const { text: html } = await apiFetchText(pageUrl, {
-        headers: { Referer: 'https://www.2embed.cc/' }
-      });
+      const { text: html } = await apiFetchText(pageUrl, { headers: { Referer: 'https://www.2embed.cc/' } });
       const srvMatch = html.match(/"servers":(\[\{[\s\S]*?\}\])/);
       if (!srvMatch) return [];
       const servers = JSON.parse(srvMatch[1]);
       if (!Array.isArray(servers) || !servers.length) return [];
-
       const baseMatch = html.match(/<base[^>]+href=["']([^"']+)["']/i);
       const baseHref = baseMatch ? new URL(baseMatch[1], pageUrl).href : pageUrl;
       const apiBase = new URL('api.php', baseHref).href;
@@ -482,75 +434,76 @@
           const m3u8Url = new URL(pj.url, 'https://vidsrc.buzz/').href;
           const langName = (srv.lang && srv.lang.trim()) ? srv.lang.trim() : 'Original';
           return {
-            id: `hls_${idx}_${srv.k || langName}`,
+            id: `cinema_hls_${idx}_${srv.k || langName}`,
             name: `Direct HLS (${langName})`,
-            tag: `${langName} · No Ads`,
-            tier: 0,
+            tag: `${langName} · Direct`,
+            tier: 1,
             kind: 'hls',
             lang: langName,
             referer: 'https://vidsrc.buzz/',
             url: m3u8Url
           };
-        } catch (_) {
-          return null;
-        }
+        } catch (_) { return null; }
       }));
 
       const prefLang = (state.prefCinemaAudio || 'English').toLowerCase();
       return resolved.filter(Boolean).sort((a, b) => {
-        const aPref = a.lang.toLowerCase().includes(prefLang) ? 2 : (/eng|orig/i.test(a.lang) ? 1 : 0);
-        const bPref = b.lang.toLowerCase().includes(prefLang) ? 2 : (/eng|orig/i.test(b.lang) ? 1 : 0);
-        return bPref - aPref;
+        const aP = a.lang.toLowerCase().includes(prefLang) ? 2 : (/eng|orig/i.test(a.lang) ? 1 : 0);
+        const bP = b.lang.toLowerCase().includes(prefLang) ? 2 : (/eng|orig/i.test(b.lang) ? 1 : 0);
+        return bP - aP;
       });
-    } catch (_) {
-      return [];
-    }
+    } catch (_) { return []; }
   }
 
-  async function resolveDirectAnimeStreams(anilistId, explicitMalId, episode, audio) {
+  // Strictly ANIME direct stream + SUB/DUB VTT caption resolver (megaplay.buzz / anikoto)
+  async function resolveAnimeDirectAndCaptions(anilistId, explicitMalId, episode, audio) {
     const malId = explicitMalId || ANILIST_TO_MAL[Number(anilistId)] || anilistId;
     const cat = audio === 'dub' ? 'dub' : 'sub';
-    const mpUrl = `https://megaplay.buzz/stream/mal/${encodeURIComponent(malId)}/${episode}/${cat}?autostart=true`;
-    try {
-      const { text: mpHtml } = await apiFetchText(mpUrl, {
-        headers: { Referer: 'https://gogoanime.me.uk/' }
-      });
-      const didMatch = mpHtml.match(/data-id="([^"]+)"/);
-      if (!didMatch) return { streams: [], subtitles: [] };
-      const dataId = didMatch[1];
 
-      const sources = await apiFetchJson(`https://megaplay.buzz/stream/getSources?id=${encodeURIComponent(dataId)}`, {
-        headers: { Referer: 'https://megaplay.buzz/', 'X-Requested-With': 'XMLHttpRequest' }
-      });
-      if (!sources || !sources.enc) return { streams: [], subtitles: [] };
-      const dec = await decryptMegaplayEnc(sources.enc);
-      if (!dec || !dec.file) return { streams: [], subtitles: [] };
+    // Helper to fetch VTT tracks from megaplay for a given category ('sub' or 'dub')
+    const queryMegaplay = async (targetCat) => {
+      try {
+        const mpUrl = `https://megaplay.buzz/stream/mal/${encodeURIComponent(malId)}/${episode}/${targetCat}?autostart=true`;
+        const { text: mpHtml } = await apiFetchText(mpUrl, { headers: { Referer: 'https://gogoanime.me.uk/' } });
+        const didMatch = mpHtml.match(/data-id="([^"]+)"/);
+        if (!didMatch) return { file: null, tracks: [] };
+        const sources = await apiFetchJson(`https://megaplay.buzz/stream/getSources?id=${encodeURIComponent(didMatch[1])}`, {
+          headers: { Referer: 'https://megaplay.buzz/', 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        let dec = null;
+        if (sources && sources.enc) dec = await decryptMegaplayEnc(sources.enc).catch(() => null);
+        const tracks = Array.isArray(sources && sources.tracks)
+          ? sources.tracks.filter(t => t && t.file && t.kind !== 'thumbnails').map(t => ({
+              label: t.label || 'English',
+              lang: String(t.label || 'en').toLowerCase().slice(0, 2),
+              url: t.file,
+              default: !!t.default || /english/i.test(t.label || '')
+            }))
+          : [];
+        return { file: dec && dec.file ? dec.file : null, tracks };
+      } catch (_) { return { file: null, tracks: [] }; }
+    };
 
-      const subs = Array.isArray(sources.tracks)
-        ? sources.tracks.filter(t => t && t.file && t.kind !== 'thumbnails').map(t => ({
-            label: t.label || 'English',
-            lang: String(t.label || 'en').toLowerCase().slice(0, 2),
-            url: t.file,
-            default: !!t.default || /english/i.test(t.label || '')
-          }))
-        : [];
-
-      return {
-        streams: [{
-          id: `anikoto_hls_${cat}`,
-          name: `Anikoto HD`,
-          tag: `${cat.toUpperCase()} · Direct`,
-          tier: 0,
-          kind: 'hls',
-          lang: cat.toUpperCase(),
-          referer: 'https://megaplay.buzz/',
-          url: dec.file
-        }],
-        subtitles: subs
-      };
-    } catch (_) {
-      return { streams: [], subtitles: [] };
+    const mainRes = await queryMegaplay(cat);
+    let tracks = mainRes.tracks || [];
+    // If DUB has no embedded caption tracks, automatically pull English captions from SUB track so Captions work for BOTH Sub and Dub!
+    if (cat === 'dub' && tracks.length === 0) {
+      const subFallback = await queryMegaplay('sub');
+      tracks = subFallback.tracks || [];
     }
+
+    const directStreams = mainRes.file ? [{
+      id: `anikoto_direct_hls_${cat}`,
+      name: `Anikoto Direct (${cat.toUpperCase()})`,
+      tag: tracks.length ? `1080p · CC` : `1080p Direct`,
+      tier: 1,
+      kind: 'hls',
+      lang: cat.toUpperCase(),
+      referer: 'https://megaplay.buzz/',
+      url: mainRes.file
+    }] : [];
+
+    return { streams: directStreams, subtitles: tracks };
   }
 
   async function fetchCinemaSubtitles(imdbId, type, season, episode) {
@@ -560,78 +513,79 @@
         ? `https://opensubtitles-v3.strem.io/subtitles/series/${encodeURIComponent(imdbId)}:${season}:${episode}.json`
         : `https://opensubtitles-v3.strem.io/subtitles/movie/${encodeURIComponent(imdbId)}.json`;
       const data = await apiFetchJson(epUrl);
-      const subs = Array.isArray(data.subtitles) ? data.subtitles : [];
-      return subs
+      return (Array.isArray(data.subtitles) ? data.subtitles : [])
         .filter(s => s && s.url && /eng/i.test(s.lang || ''))
         .slice(0, 2)
-        .map((s, i) => ({
-          label: `English${i > 0 ? ` ${i + 1}` : ''}`,
-          lang: 'en',
-          url: s.url,
-          default: i === 0
-        }));
-    } catch (_) {
-      return [];
-    }
+        .map((s, i) => ({ label: `English${i > 0 ? ` ${i + 1}` : ''}`, lang: 'en', url: s.url, default: i === 0 }));
+    } catch (_) { return []; }
   }
 
-  function buildEmbedBackups(type, id, item, season, episode, audio) {
-    const s = Math.max(1, Number(season) || 1);
-    const e = Math.max(1, Number(episode) || 1);
-    if (type === 'anime') {
-      const anilistId = String(id);
-      const malId = (item && item.malId) || ANILIST_TO_MAL[Number(id)] || String(id);
-      const cat = audio === 'dub' ? 'dub' : 'sub';
-      return [
-        { id: 'megaplay_embed', name: 'Megaplay Player', tag: `${cat.toUpperCase()} · HD`, tier: 1, kind: 'iframe', url: `https://megaplay.buzz/stream/mal/${encodeURIComponent(malId)}/${e}/${cat}?autostart=true` },
-        { id: 'vidsrc_anime', name: 'VidSrc Anime', tag: 'Mirror', tier: 2, kind: 'iframe', url: `https://vidsrc.cc/v2/embed/anime/ani${encodeURIComponent(anilistId)}/${e}/${cat}` },
-        { id: 'vidlink_anime', name: 'VidLink Anime', tag: 'Cloud', tier: 2, kind: 'iframe', url: `https://vidlink.pro/anime/${encodeURIComponent(anilistId)}/${e}/${cat}` }
-      ];
-    }
-
-    const imdbId = encodeURIComponent(String(id));
-    if (type === 'series') {
-      return [
-        { id: 'vidy', name: 'Vidy Stream', tag: 'HD', tier: 1, kind: 'iframe', url: `https://www.vidy.st/tv/${imdbId}/${s}/${e}` },
-        { id: 'nontongo', name: 'NontonGo', tag: 'Fast HD', tier: 1, kind: 'iframe', url: `https://www.nontongo.win/embed/tv/${imdbId}/${s}/${e}` },
-        { id: 'autoembed', name: 'AutoEmbed Pro', tag: 'Multi', tier: 1, kind: 'iframe', url: `https://player.autoembed.co/embed/tv/${imdbId}/${s}/${e}` },
-        { id: 'filmu', name: 'Filmu Multi-Audio', tag: 'Hindi/Eng', tier: 2, kind: 'iframe', url: `https://embed.filmu.in/tv/${imdbId}/${s}/${e}` },
-        { id: 'vidsrc_pm', name: 'VidSrc PM', tag: 'Stable', tier: 2, kind: 'iframe', url: `https://vidsrc.pm/embed/tv/${imdbId}/${s}/${e}` }
-      ];
-    }
+  // Strictly separated server lists: Anime uses ONLY dedicated anime servers; Cinema uses ONLY cinema servers!
+  function buildDedicatedAnimeServers(anilistId, malId, episode, audio) {
+    const resolvedMal = malId || ANILIST_TO_MAL[Number(anilistId)] || String(anilistId);
+    const cat = audio === 'dub' ? 'dub' : 'sub';
     return [
-      { id: 'vidy', name: 'Vidy Stream', tag: 'HD', tier: 1, kind: 'iframe', url: `https://www.vidy.st/movie/${imdbId}` },
-      { id: 'nontongo', name: 'NontonGo', tag: 'Fast HD', tier: 1, kind: 'iframe', url: `https://www.nontongo.win/embed/movie/${imdbId}` },
-      { id: 'autoembed', name: 'AutoEmbed Pro', tag: 'Multi', tier: 1, kind: 'iframe', url: `https://player.autoembed.co/embed/movie/${imdbId}` },
-      { id: 'filmu', name: 'Filmu Multi-Audio', tag: 'Hindi/Eng', tier: 2, kind: 'iframe', url: `https://embed.filmu.in/movie/${imdbId}` },
-      { id: 'vidsrc_pm', name: 'VidSrc PM', tag: 'Stable', tier: 2, kind: 'iframe', url: `https://vidsrc.pm/embed/movie/${imdbId}` }
+      { id: 'anikoto_hd', name: 'Anikoto HD', tag: `Primary · ${cat.toUpperCase()}`, tier: 0, kind: 'iframe', url: `https://gogoanime.me.uk/newplayer.php?mal_id=${encodeURIComponent(resolvedMal)}&ep=${episode}&category=${cat}` },
+      { id: 'hd2_gogo', name: 'HD 2 (Gogo)', tag: 'Fast CDN', tier: 1, kind: 'iframe', url: `https://gogoanime.me.uk/newplayer.php?mal_id=${encodeURIComponent(resolvedMal)}&ep=${episode}&category=${cat}&mirror=beta` },
+      { id: 'megaplay_hd', name: 'Megaplay HD', tag: 'Anime Player', tier: 1, kind: 'iframe', url: `https://megaplay.buzz/stream/mal/${encodeURIComponent(resolvedMal)}/${episode}/${cat}?autostart=true` },
+      { id: 'vidlink_anime', name: 'VidLink Anime', tag: 'Cloud', tier: 2, kind: 'iframe', url: `https://vidlink.pro/anime/${encodeURIComponent(anilistId)}/${episode}/${cat}` }
     ];
   }
 
-  function scoreServer(server, probe, failedIds) {
+  function buildDedicatedCinemaServers(imdbId, type, season, episode) {
+    const idEnc = encodeURIComponent(String(imdbId));
+    if (type === 'series') {
+      return [
+        { id: 'nontongo', name: 'NontonGo', tag: 'Direct HD', tier: 1, kind: 'iframe', url: `https://www.nontongo.win/embed/tv/${idEnc}/${season}/${episode}` },
+        { id: 'vidy', name: 'Vidy Stream', tag: 'Primary', tier: 1, kind: 'iframe', url: `https://www.vidy.st/tv/${idEnc}/${season}/${episode}` },
+        { id: 'autoembed', name: 'AutoEmbed Pro', tag: 'Multi', tier: 1, kind: 'iframe', url: `https://player.autoembed.co/embed/tv/${idEnc}/${season}/${episode}` },
+        { id: 'filmu', name: 'Filmu Multi-Audio', tag: 'Hindi/Eng', tier: 2, kind: 'iframe', url: `https://embed.filmu.in/tv/${idEnc}/${season}/${episode}` },
+        { id: 'vidsrc_pm', name: 'VidSrc PM', tag: 'Backup', tier: 2, kind: 'iframe', url: `https://vidsrc.pm/embed/tv/${idEnc}/${season}/${episode}` }
+      ];
+    }
+    return [
+      { id: 'nontongo', name: 'NontonGo', tag: 'Direct HD', tier: 1, kind: 'iframe', url: `https://www.nontongo.win/embed/movie/${idEnc}` },
+      { id: 'vidy', name: 'Vidy Stream', tag: 'Primary', tier: 1, kind: 'iframe', url: `https://www.vidy.st/movie/${idEnc}` },
+      { id: 'autoembed', name: 'AutoEmbed Pro', tag: 'Multi', tier: 1, kind: 'iframe', url: `https://player.autoembed.co/embed/movie/${idEnc}` },
+      { id: 'filmu', name: 'Filmu Multi-Audio', tag: 'Hindi/Eng', tier: 2, kind: 'iframe', url: `https://embed.filmu.in/movie/${idEnc}` },
+      { id: 'vidsrc_pm', name: 'VidSrc PM', tag: 'Backup', tier: 2, kind: 'iframe', url: `https://vidsrc.pm/embed/movie/${idEnc}` }
+    ];
+  }
+
+  function scoreServer(server, probe, failedIds, isAnime, hasDubCaptionsNeed) {
     if (failedIds && failedIds.has(server.id)) return -9999;
+
+    if (isAnime) {
+      // On DUB when user wants captions, prefer Anikoto Direct (HLS + CC) if available; otherwise Anikoto HD is #1 Primary!
+      if (hasDubCaptionsNeed && server.kind === 'hls') return 1800;
+      if (server.id === 'anikoto_hd') return (probe && probe.reachable === false) ? 200 : 1700;
+      if (server.kind === 'hls') return 1550;
+      let sc = server.tier === 1 ? 500 : 300;
+      if (probe && probe.reachable) sc += 300 + Math.max(0, 150 - Math.round((probe.latencyMs || 600) / 5));
+      return sc;
+    }
+
+    // Cinema: prefer Direct HLS with Apple TV+ Skin (zero overlay ads!), followed by fast probed Cinema servers
     if (server.kind === 'hls') {
       const pref = (state.prefCinemaAudio || 'English').toLowerCase();
-      return 1600 + (server.lang && server.lang.toLowerCase().includes(pref) ? 140 : (/eng|orig|sub|dub/i.test(server.lang || '') ? 80 : 0));
+      return 1650 + (server.lang && server.lang.toLowerCase().includes(pref) ? 140 : (/eng|orig/i.test(server.lang || '') ? 80 : 0));
     }
-    let score = server.tier === 1 ? 150 : 80;
+    let sc = server.tier === 1 ? 180 : 90;
     const hist = state.serverStats[server.id];
-    if (hist) {
-      const tot = (hist.ok || 0) + (hist.fail || 0);
-      if (tot > 0) score += Math.round(((hist.ok || 0) / tot) * 140);
+    if (hist && ((hist.ok || 0) + (hist.fail || 0)) > 0) {
+      sc += Math.round(((hist.ok || 0) / ((hist.ok || 0) + (hist.fail || 0))) * 120);
     }
     if (probe) {
-      if (probe.reachable) score += 420 + Math.max(0, 200 - Math.round((probe.latencyMs || 800) / 5));
-      else score -= 350;
+      if (probe.reachable) sc += 440 + Math.max(0, 200 - Math.round((probe.latencyMs || 800) / 5));
+      else sc -= 350;
     }
-    return score;
+    return sc;
   }
 
   function recordServerOutcome(id, ok) {
     if (!id) return;
     const prev = state.serverStats[id] || { ok: 0, fail: 0 };
-    if (ok) prev.ok = Math.min(50, (prev.ok || 0) + 1);
-    else prev.fail = Math.min(50, (prev.fail || 0) + 1);
+    if (ok) prev.ok = Math.min(50, (prev.ok || 0) + 1); else prev.fail = Math.min(50, (prev.fail || 0) + 1);
     state.serverStats[id] = prev;
     saveJson(KEYS.SERVER_STATS, state.serverStats);
   }
@@ -678,11 +632,12 @@
       format: media.format || 'TV',
       runtime: media.duration ? `${media.duration}m` : '',
       genres: Array.isArray(media.genres) ? media.genres.slice(0, 4) : [],
-      description: stripHtml(media.description || '')
+      description: stripHtml(media.description || ''),
+      streamingEpisodes: Array.isArray(media.streamingEpisodes) ? media.streamingEpisodes : []
     });
   }
 
-  const ANILIST_FIELDS = `
+  const ANILIST_LIST_FIELDS = `
     id idMal
     title { english romaji }
     coverImage { extraLarge large }
@@ -701,77 +656,9 @@
     return data && data.data ? data.data : {};
   }
 
-  async function loadCinemaCatalog() {
-    if (state.catalogLoaded.cinema) return;
-    try {
-      const [mTop, sTop, mClassic, sClassic] = await Promise.all([
-        apiFetchJson('https://v3-cinemeta.strem.io/catalog/movie/top.json'),
-        apiFetchJson('https://v3-cinemeta.strem.io/catalog/series/top.json'),
-        apiFetchJson('https://v3-cinemeta.strem.io/catalog/movie/imdbRating.json').catch(() => ({ metas: [] })),
-        apiFetchJson('https://v3-cinemeta.strem.io/catalog/series/imdbRating.json').catch(() => ({ metas: [] }))
-      ]);
-
-      const movies = (mTop.metas || []).slice(0, 45).map(m => mapCinemeta(m, 'movie')).filter(Boolean);
-      const series = (sTop.metas || []).slice(0, 45).map(s => mapCinemeta(s, 'series')).filter(Boolean);
-      const classicM = (mClassic.metas || []).slice(0, 24).map(m => mapCinemeta(m, 'movie')).filter(Boolean);
-      const classicS = (sClassic.metas || []).slice(0, 24).map(s => mapCinemeta(s, 'series')).filter(Boolean);
-
-      const interleaved = [];
-      for (let i = 0; i < 12; i++) {
-        if (movies[i]) interleaved.push(movies[i]);
-        if (series[i]) interleaved.push(series[i]);
-      }
-
-      const classicsMix = [];
-      for (let i = 0; i < 14; i++) {
-        if (classicM[i]) classicsMix.push(classicM[i]);
-        if (classicS[i]) classicsMix.push(classicS[i]);
-      }
-
-      const latest = [...movies, ...series]
-        .filter(x => Number(x.year) >= 2024)
-        .sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0) || (parseFloat(b.rating) || 0) - (parseFloat(a.rating) || 0))
-        .slice(0, 18);
-
-      state.cinema = {
-        hero: interleaved.filter(x => x.backdrop).slice(0, 5),
-        top10: interleaved.slice(0, 10),
-        latest,
-        classics: classicsMix.slice(0, 18),
-        movies,
-        series
-      };
-      state.catalogLoaded.cinema = true;
-    } catch (_) {}
-  }
-
-  async function loadAnimeCatalog() {
-    if (state.catalogLoaded.anime) return;
-    try {
-      const q = `query {
-        trending: Page(page: 1, perPage: 16) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${ANILIST_FIELDS} } }
-        airing: Page(page: 1, perPage: 16) { media(type: ANIME, status: RELEASING, sort: POPULARITY_DESC, isAdult: false) { ${ANILIST_FIELDS} } }
-        popular: Page(page: 1, perPage: 18) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { ${ANILIST_FIELDS} } }
-        classics: Page(page: 1, perPage: 18) { media(type: ANIME, sort: FAVOURITES_DESC, isAdult: false) { ${ANILIST_FIELDS} } }
-        movies: Page(page: 1, perPage: 16) { media(type: ANIME, format: MOVIE, sort: SCORE_DESC, isAdult: false) { ${ANILIST_FIELDS} } }
-      }`;
-      const d = await queryAniList(q);
-      const trending = ((d.trending && d.trending.media) || []).map(mapAniList).filter(Boolean);
-      state.anime = {
-        hero: trending.filter(x => x.backdrop).slice(0, 5),
-        top10: trending.slice(0, 10),
-        airing: ((d.airing && d.airing.media) || []).map(mapAniList).filter(Boolean),
-        popular: ((d.popular && d.popular.media) || []).map(mapAniList).filter(Boolean),
-        classics: ((d.classics && d.classics.media) || []).map(mapAniList).filter(Boolean),
-        movies: ((d.movies && d.movies.media) || []).map(mapAniList).filter(Boolean)
-      };
-      state.catalogLoaded.anime = true;
-    } catch (_) {}
-  }
-
   async function fetchGenreBatch(universe, genre) {
     if (universe === 'anime') {
-      const q = `query($g: String) { Page(page: 1, perPage: 27) { media(type: ANIME, genre: $g, sort: POPULARITY_DESC, isAdult: false) { ${ANILIST_FIELDS} } } }`;
+      const q = `query($g: String) { Page(page: 1, perPage: 24) { media(type: ANIME, genre: $g, sort: POPULARITY_DESC, isAdult: false) { ${ANILIST_LIST_FIELDS} } } }`;
       const d = await queryAniList(q, { g: genre });
       return ((d.Page && d.Page.media) || []).map(mapAniList).filter(Boolean);
     }
@@ -783,21 +670,89 @@
     const ms = (mRes.metas || []).slice(0, 15).map(m => mapCinemeta(m, 'movie')).filter(Boolean);
     const ss = (sRes.metas || []).slice(0, 15).map(s => mapCinemeta(s, 'series')).filter(Boolean);
     const mixed = [];
-    for (let i = 0; i < 15; i++) {
-      if (ms[i]) mixed.push(ms[i]);
-      if (ss[i]) mixed.push(ss[i]);
-    }
+    for (let i = 0; i < 15; i++) { if (ms[i]) mixed.push(ms[i]); if (ss[i]) mixed.push(ss[i]); }
     return mixed;
+  }
+
+  async function loadCinemaCatalog() {
+    if (state.catalogLoaded.cinema) return;
+    try {
+      const [mTop, sTop, mClassic, sClassic, action, scifi, thriller] = await Promise.all([
+        apiFetchJson('https://v3-cinemeta.strem.io/catalog/movie/top.json'),
+        apiFetchJson('https://v3-cinemeta.strem.io/catalog/series/top.json'),
+        apiFetchJson('https://v3-cinemeta.strem.io/catalog/movie/imdbRating.json').catch(() => ({ metas: [] })),
+        apiFetchJson('https://v3-cinemeta.strem.io/catalog/series/imdbRating.json').catch(() => ({ metas: [] })),
+        fetchGenreBatch('cinema', 'Action').catch(() => []),
+        fetchGenreBatch('cinema', 'Sci-Fi').catch(() => []),
+        fetchGenreBatch('cinema', 'Thriller').catch(() => [])
+      ]);
+      const movies = (mTop.metas || []).slice(0, 48).map(m => mapCinemeta(m, 'movie')).filter(Boolean);
+      const series = (sTop.metas || []).slice(0, 48).map(s => mapCinemeta(s, 'series')).filter(Boolean);
+      const classicM = (mClassic.metas || []).slice(0, 22).map(m => mapCinemeta(m, 'movie')).filter(Boolean);
+      const classicS = (sClassic.metas || []).slice(0, 22).map(s => mapCinemeta(s, 'series')).filter(Boolean);
+
+      const interleaved = [];
+      const classicsMix = [];
+      for (let i = 0; i < 14; i++) {
+        if (movies[i]) interleaved.push(movies[i]);
+        if (series[i]) interleaved.push(series[i]);
+        if (classicM[i]) classicsMix.push(classicM[i]);
+        if (classicS[i]) classicsMix.push(classicS[i]);
+      }
+
+      const latest = [...movies, ...series]
+        .filter(x => Number(x.year) >= 2024)
+        .sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0) || (parseFloat(b.rating) || 0) - (parseFloat(a.rating) || 0))
+        .slice(0, 20);
+
+      state.cinema = {
+        hero: interleaved.filter(x => x.backdrop).slice(0, 6),
+        top10: interleaved.slice(0, 10),
+        latest,
+        classics: classicsMix.slice(0, 20),
+        movies,
+        series,
+        action: action.slice(0, 18),
+        scifi: scifi.slice(0, 18),
+        thriller: thriller.slice(0, 18)
+      };
+      state.catalogLoaded.cinema = true;
+    } catch (_) {}
+  }
+
+  async function loadAnimeCatalog() {
+    if (state.catalogLoaded.anime) return;
+    try {
+      const q = `query {
+        trending: Page(page: 1, perPage: 16) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${ANILIST_LIST_FIELDS} } }
+        airing: Page(page: 1, perPage: 18) { media(type: ANIME, status: RELEASING, sort: POPULARITY_DESC, isAdult: false) { ${ANILIST_LIST_FIELDS} } }
+        popular: Page(page: 1, perPage: 18) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { ${ANILIST_LIST_FIELDS} } }
+        classics: Page(page: 1, perPage: 18) { media(type: ANIME, sort: FAVOURITES_DESC, isAdult: false) { ${ANILIST_LIST_FIELDS} } }
+        movies: Page(page: 1, perPage: 16) { media(type: ANIME, format: MOVIE, sort: SCORE_DESC, isAdult: false) { ${ANILIST_LIST_FIELDS} } }
+        action: Page(page: 1, perPage: 16) { media(type: ANIME, genre: "Action", sort: POPULARITY_DESC, isAdult: false) { ${ANILIST_LIST_FIELDS} } }
+        fantasy: Page(page: 1, perPage: 16) { media(type: ANIME, genre: "Fantasy", sort: POPULARITY_DESC, isAdult: false) { ${ANILIST_LIST_FIELDS} } }
+        romance: Page(page: 1, perPage: 16) { media(type: ANIME, genre: "Romance", sort: SCORE_DESC, isAdult: false) { ${ANILIST_LIST_FIELDS} } }
+      }`;
+      const d = await queryAniList(q);
+      const trending = ((d.trending && d.trending.media) || []).map(mapAniList).filter(Boolean);
+      state.anime = {
+        hero: trending.filter(x => x.backdrop).slice(0, 6),
+        top10: trending.slice(0, 10),
+        airing: ((d.airing && d.airing.media) || []).map(mapAniList).filter(Boolean),
+        popular: ((d.popular && d.popular.media) || []).map(mapAniList).filter(Boolean),
+        classics: ((d.classics && d.classics.media) || []).map(mapAniList).filter(Boolean),
+        movies: ((d.movies && d.movies.media) || []).map(mapAniList).filter(Boolean),
+        action: ((d.action && d.action.media) || []).map(mapAniList).filter(Boolean),
+        fantasy: ((d.fantasy && d.fantasy.media) || []).map(mapAniList).filter(Boolean),
+        romance: ((d.romance && d.romance.media) || []).map(mapAniList).filter(Boolean)
+      };
+      state.catalogLoaded.anime = true;
+    } catch (_) {}
   }
 
   async function loadGenreItems(genre) {
     state.selectedGenre = genre;
-    if (genre === 'All') {
-      state.genreItems = [];
-      state.genreLoading = false;
-      render();
-      return;
-    }
+    if (genre === 'All') { state.genreItems = []; state.genreLoading = false; render(); return; }
     state.genreLoading = true;
     render();
     state.genreItems = await fetchGenreBatch(state.mode, genre).catch(() => []);
@@ -812,9 +767,10 @@
     if (type === 'anime') {
       const q = `query($id: Int) {
         Media(id: $id, type: ANIME) {
-          ${ANILIST_FIELDS}
-          recommendations(page: 1, perPage: 12, sort: RATING_DESC) {
-            nodes { mediaRecommendation { ${ANILIST_FIELDS} } }
+          ${ANILIST_LIST_FIELDS}
+          streamingEpisodes { title thumbnail }
+          recommendations(page: 1, perPage: 14, sort: RATING_DESC) {
+            nodes { mediaRecommendation { ${ANILIST_LIST_FIELDS} } }
           }
         }
       }`;
@@ -837,13 +793,11 @@
       if (type === 'series' && Array.isArray(meta.videos)) {
         const seasonsMap = {};
         for (const v of meta.videos) {
-          const sn = Number(v.season);
-          const ep = Number(v.episode);
+          const sn = Number(v.season); const ep = Number(v.episode);
           if (!sn || sn < 1 || !ep || ep < 1) continue;
           if (!seasonsMap[sn]) seasonsMap[sn] = [];
           seasonsMap[sn].push({
-            season: sn,
-            episode: ep,
+            season: sn, episode: ep,
             title: v.name || v.title || `Episode ${ep}`,
             overview: v.overview || '',
             thumb: v.thumbnail || mapped.backdrop || ''
@@ -858,20 +812,17 @@
       mapped.related = cinemaPool
         .filter(x => { if (seenRel.has(String(x.id))) return false; seenRel.add(String(x.id)); return true; })
         .map(x => ({ x, sc: (x.genres || []).filter(g => myGenres.has(g.toLowerCase())).length * 10 + (parseFloat(x.rating) || 6) }))
-        .sort((a, b) => b.sc - a.sc)
-        .slice(0, 12)
-        .map(r => r.x);
+        .sort((a, b) => b.sc - a.sc).slice(0, 14).map(r => r.x);
 
       state.detailCache.set(key, mapped);
     }
     return mapped;
   }
 
-  /* ===================== WATCHLIST & HISTORY (SEPARATED!) ================== */
+  /* ===================== WATCHLIST & HISTORY =============================== */
 
   function isInWatchlist(type, id) {
-    const list = type === 'anime' ? state.watchlistAnime : state.watchlistCinema;
-    return list.some(x => String(x.id) === String(id));
+    return (type === 'anime' ? state.watchlistAnime : state.watchlistCinema).some(x => String(x.id) === String(id));
   }
 
   function toggleWatchlist(item) {
@@ -880,21 +831,12 @@
     const list = isAni ? state.watchlistAnime : state.watchlistCinema;
     const key = isAni ? KEYS.WL_ANIME : KEYS.WL_CINEMA;
     const idx = list.findIndex(x => String(x.id) === String(item.id));
-    if (idx >= 0) {
-      list.splice(idx, 1);
-      toast('Removed from My List');
-    } else {
+    if (idx >= 0) { list.splice(idx, 1); toast('Removed from My List'); }
+    else {
       list.unshift({
-        id: String(item.id),
-        malId: item.malId || null,
-        type: item.type,
-        title: item.title,
-        poster: item.poster || '',
-        backdrop: item.backdrop || item.poster || '',
-        year: item.year || '',
-        rating: item.rating || '',
-        episodes: item.episodes || 0,
-        genres: item.genres || []
+        id: String(item.id), malId: item.malId || null, type: item.type, title: item.title,
+        poster: item.poster || '', backdrop: item.backdrop || item.poster || '',
+        year: item.year || '', rating: item.rating || '', episodes: item.episodes || 0, genres: item.genres || []
       });
       recordTaste(item, 3);
       toast('Added to My List');
@@ -908,22 +850,15 @@
     const isAni = item.type === 'anime';
     const key = isAni ? KEYS.HIST_ANIME : KEYS.HIST_CINEMA;
     const entry = {
-      id: String(item.id),
-      malId: item.malId || null,
-      type: item.type,
-      title: item.title,
-      poster: item.poster || '',
-      backdrop: item.backdrop || item.poster || '',
-      year: item.year || '',
-      rating: item.rating || '',
-      season: Number(season) || 1,
-      episode: Number(episode) || 1,
+      id: String(item.id), malId: item.malId || null, type: item.type, title: item.title,
+      poster: item.poster || '', backdrop: item.backdrop || item.poster || '',
+      year: item.year || '', rating: item.rating || '',
+      season: Number(season) || 1, episode: Number(episode) || 1,
       audio: audio || (isAni ? state.prefAnimeAudio : state.prefCinemaAudio),
       updatedAt: Date.now()
     };
     const next = [entry, ...(isAni ? state.historyAnime : state.historyCinema).filter(x => String(x.id) !== entry.id)].slice(0, 40);
-    if (isAni) state.historyAnime = next;
-    else state.historyCinema = next;
+    if (isAni) state.historyAnime = next; else state.historyCinema = next;
     saveJson(key, next);
     markEpisodeWatched(item.type, item.id, season || 1, episode || 1);
     recordTaste(item, 4);
@@ -942,11 +877,10 @@
   }
 
   function getHistoryFor(type, id) {
-    const list = type === 'anime' ? state.historyAnime : state.historyCinema;
-    return list.find(x => String(x.id) === String(id)) || null;
+    return (type === 'anime' ? state.historyAnime : state.historyCinema).find(x => String(x.id) === String(id)) || null;
   }
 
-  /* ===================== ROUTING & NATIVE BACK ============================= */
+  /* ===================== NATIVE NAVIGATION & INSTANT BACK ================== */
 
   function navigate(hash) {
     window.history.replaceState(null, '', hash);
@@ -975,19 +909,12 @@
       syncDockAndNavState();
       return;
     }
-    if (state.watch.drawerOpen) {
-      state.watch.drawerOpen = false;
-      updateWatchDrawersInPlace();
-      return;
-    }
-    // Pressing Back while watching takes user cleanly straight to Home screen (never cycling video players!)
+    // 1-Tap Back out of Watch Theater directly to Home (never cycles servers/iframes!)
     if (state.route.startsWith('#/watch/')) {
       cleanupPlayer();
       state.lastOriginTabRoute = '#/home';
       navigate('#/home');
-      if (window.DownByIt && window.DownByIt.openNativeTab) {
-        window.DownByIt.openNativeTab('home');
-      }
+      if (window.DownByIt && window.DownByIt.openNativeTab) window.DownByIt.openNativeTab('home');
       return;
     }
     if (state.route.startsWith('#/detail/')) {
@@ -997,20 +924,15 @@
     if (state.route.startsWith('#/search')) {
       const hasGenre = (state.mode === 'anime' ? state.search.animeGenre : state.search.cinemaGenre) !== 'All';
       if (state.search.query.length > 0 || hasGenre) {
-        state.search.animeGenre = 'All';
-        state.search.cinemaGenre = 'All';
-        state.search.genreBrowseResults = [];
-        const inp = document.getElementById('bw-search-input');
-        if (inp) inp.value = '';
+        state.search.animeGenre = 'All'; state.search.cinemaGenre = 'All'; state.search.genreBrowseResults = [];
+        const inp = document.getElementById('bw-search-input'); if (inp) inp.value = '';
         onSearchInput('');
         render();
         return;
       }
     }
     navigate('#/home');
-    if (window.DownByIt && window.DownByIt.openNativeTab) {
-      window.DownByIt.openNativeTab('home');
-    }
+    if (window.DownByIt && window.DownByIt.openNativeTab) window.DownByIt.openNativeTab('home');
   };
 
   window.__downByItDownloadsUpdated = (list) => {
@@ -1020,20 +942,16 @@
     state.downloads = arr;
     state.downloadsSig = sig;
     const slot = document.getElementById('bw-offline-slot');
-    if (slot && state.route === '#/home') {
-      slot.innerHTML = renderOfflineDownloads();
-    }
+    if (slot && state.route === '#/home') slot.innerHTML = renderOfflineDownloads();
   };
 
   function cleanupPlayer() {
-    if (state.watch.hlsInstance) {
-      try { state.watch.hlsInstance.destroy(); } catch (_) {}
-      state.watch.hlsInstance = null;
-    }
+    if (state.watch.hudTimer) { clearTimeout(state.watch.hudTimer); state.watch.hudTimer = null; }
+    if (state.watch.hlsInstance) { try { state.watch.hlsInstance.destroy(); } catch (_) {} state.watch.hlsInstance = null; }
     const vid = document.getElementById('bw-hls-video');
-    if (vid) {
-      try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (_) {}
-    }
+    if (vid) { try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (_) {} }
+    const stage = document.getElementById('bw-player-stage');
+    if (stage) stage.innerHTML = '';
   }
 
   function startHeroTimer() {
@@ -1065,12 +983,8 @@
       const parts = hash.replace('#/detail/', '').split('/');
       const type = decodeURIComponent(parts[0] || 'movie');
       const id = decodeURIComponent(parts[1] || '');
-      const desiredMode = type === 'anime' ? 'anime' : 'cinema';
-      if (state.mode !== desiredMode) {
-        state.mode = desiredMode;
-        saveJson(KEYS.MODE, desiredMode);
-        syncDockAndNavState();
-      }
+      const desired = type === 'anime' ? 'anime' : 'cinema';
+      if (state.mode !== desired) { state.mode = desired; saveJson(KEYS.MODE, desired); syncDockAndNavState(); }
       await openDetail(type, id);
       return;
     }
@@ -1081,19 +995,13 @@
       const qs = new URLSearchParams(parts[1] || '');
       const type = decodeURIComponent(segs[0] || 'movie');
       const id = decodeURIComponent(segs[1] || '');
-      const desiredMode = type === 'anime' ? 'anime' : 'cinema';
-      if (state.mode !== desiredMode) {
-        state.mode = desiredMode;
-        saveJson(KEYS.MODE, desiredMode);
-        syncDockAndNavState();
-      }
+      const desired = type === 'anime' ? 'anime' : 'cinema';
+      if (state.mode !== desired) { state.mode = desired; saveJson(KEYS.MODE, desired); syncDockAndNavState(); }
       const hist = getHistoryFor(type, id);
       const season = Number(qs.get('s')) || (hist ? hist.season : 1);
       const ep = Number(qs.get('e')) || (hist ? hist.episode : 1);
-      const audioParam = qs.get('a');
-      const audio = audioParam === 'dub' || audioParam === 'sub'
-        ? audioParam
-        : (type === 'anime' ? ((hist && hist.audio) || state.prefAnimeAudio) : 'sub');
+      const aParam = qs.get('a');
+      const audio = (aParam === 'dub' || aParam === 'sub') ? aParam : (type === 'anime' ? ((hist && hist.audio) || state.prefAnimeAudio) : 'sub');
       await openWatch(type, id, season, ep, audio);
       return;
     }
@@ -1105,10 +1013,7 @@
       return;
     }
 
-    if (hash.startsWith('#/watchlist')) {
-      render();
-      return;
-    }
+    if (hash.startsWith('#/watchlist')) { render(); return; }
 
     state.route = '#/home';
     render();
@@ -1128,12 +1033,11 @@
       state.watchlistAnime.find(x => String(x.id) === String(id));
     const hist = getHistoryFor(type, id);
     state.detail = {
-      type,
-      id,
+      type, id,
       item: cached || { id, type, title: 'Loading…', poster: '', backdrop: '', genres: [] },
       loading: true,
       season: hist ? hist.season : 1,
-      epPage: hist && hist.episode ? Math.floor((hist.episode - 1) / 50) : 0,
+      epPage: hist && hist.episode ? Math.floor((hist.episode - 1) / 24) : 0,
       audio: type === 'anime' ? ((hist && hist.audio) || state.prefAnimeAudio) : 'sub'
     };
     window.scrollTo(0, 0);
@@ -1150,10 +1054,7 @@
         recordTaste(full, 1);
       }
     } catch (_) {}
-    if (state.detail.id === id && state.detail.type === type) {
-      state.detail.loading = false;
-      render();
-    }
+    if (state.detail.id === id && state.detail.type === type) { state.detail.loading = false; render(); }
   }
 
   async function openWatch(type, id, season, episode, audio) {
@@ -1161,12 +1062,11 @@
     let item = state.detailCache.get(cacheKey(type, id)) || state.itemCache.get(cacheKey(type, id));
 
     state.watch = {
-      type,
-      id,
+      type, id,
       item: item || { id, type, title: 'Loading…', poster: '', backdrop: '' },
       season: Math.max(1, season || 1),
       episode: Math.max(1, episode || 1),
-      epPage: Math.floor((Math.max(1, episode || 1) - 1) / 40),
+      epPage: Math.floor((Math.max(1, episode || 1) - 1) / 24),
       audio: audio === 'dub' ? 'dub' : 'sub',
       servers: [],
       probeMap: {},
@@ -1176,16 +1076,20 @@
       frameLoaded: false,
       drawerOpen: false,
       hlsInstance: null,
+      hlsLevels: [],
+      activeLevel: -1,
       subtitles: [],
       activeSubIdx: -1,
       playbackSpeed: 1,
+      hudTimer: null,
+      hudVisible: true,
       sessionSeq: seq
     };
     window.scrollTo(0, 0);
     syncDockAndNavState();
     render();
 
-    if (!item || (type === 'anime' && !item.malId) || (type === 'series' && !item.seasons)) {
+    if (!item || (type === 'anime' && (!item.malId || !item.streamingEpisodes)) || (type === 'series' && !item.seasons)) {
       try {
         const fetched = await fetchItemDetail(type, id);
         if (fetched) item = fetched;
@@ -1197,15 +1101,19 @@
       recordHistory(item, state.watch.season, state.watch.episode, state.watch.audio);
     }
 
-    const directPromise = type === 'anime'
-      ? resolveDirectAnimeStreams(id, item ? item.malId : null, state.watch.episode, state.watch.audio)
-      : resolveDirectCinemaStreams(id, type, state.watch.season, state.watch.episode)
-          .then(async streams => {
-            const subs = streams.length ? await fetchCinemaSubtitles(id, type, state.watch.season, state.watch.episode) : [];
-            return { streams, subtitles: subs };
-          });
+    const isAni = type === 'anime';
+    const embeds = isAni
+      ? buildDedicatedAnimeServers(id, item ? item.malId : null, state.watch.episode, state.watch.audio)
+      : buildDedicatedCinemaServers(id, type, state.watch.season, state.watch.episode);
 
-    const embeds = buildEmbedBackups(type, id, item, state.watch.season, state.watch.episode, state.watch.audio);
+    const directPromise = isAni
+      ? resolveAnimeDirectAndCaptions(id, item ? item.malId : null, state.watch.episode, state.watch.audio)
+      : resolveDirectCinemaStreams(id, type, state.watch.season, state.watch.episode)
+          .then(async streams => ({
+            streams,
+            subtitles: streams.length ? await fetchCinemaSubtitles(id, type, state.watch.season, state.watch.episode) : []
+          }));
+
     const probePromise = (window.DownByIt && window.DownByIt.probeUrls && embeds.length)
       ? Promise.race([
           window.DownByIt.probeUrls(embeds.map(s => s.url)),
@@ -1218,19 +1126,21 @@
 
     const directStreams = (directRes && directRes.streams) || [];
     state.watch.subtitles = (directRes && directRes.subtitles) || [];
-    state.watch.activeSubIdx = state.watch.subtitles.length > 0 ? 0 : -1;
+    state.watch.activeSubIdx = (state.prefCaptions && state.watch.subtitles.length > 0) ? 0 : -1;
 
     const pMap = {};
-    if (Array.isArray(probeList)) {
-      probeList.forEach(p => { if (p && p.url) pMap[p.url] = p; });
-    }
+    if (Array.isArray(probeList)) probeList.forEach(p => { if (p && p.url) pMap[p.url] = p; });
     state.watch.probeMap = pMap;
-    state.watch.servers = [...directStreams, ...embeds];
 
-    let bestIdx = 0;
-    let bestSc = -Infinity;
+    // Anime prioritizes dedicated Anikoto HD + Anikoto Direct + Gogo/Megaplay; Cinema prioritizes Direct HLS + Cinema servers
+    state.watch.servers = isAni
+      ? [embeds[0], ...directStreams, ...embeds.slice(1)]
+      : [...directStreams, ...embeds];
+
+    const needDubCaptions = isAni && state.watch.audio === 'dub' && state.prefCaptions && state.watch.subtitles.length > 0;
+    let bestIdx = 0; let bestSc = -Infinity;
     state.watch.servers.forEach((srv, idx) => {
-      const sc = scoreServer(srv, pMap[srv.url], state.watch.failedIds);
+      const sc = scoreServer(srv, pMap[srv.url], state.watch.failedIds, isAni, needDubCaptions);
       if (sc > bestSc) { bestSc = sc; bestIdx = idx; }
     });
 
@@ -1240,65 +1150,186 @@
     mountActivePlayer();
   }
 
+  function scheduleHudHide() {
+    if (state.watch.hudTimer) clearTimeout(state.watch.hudTimer);
+    state.watch.hudTimer = setTimeout(() => {
+      const vid = document.getElementById('bw-hls-video');
+      const hud = document.getElementById('bw-apple-hud');
+      if (vid && !vid.paused && hud) {
+        state.watch.hudVisible = false;
+        hud.classList.add('idle');
+      }
+    }, 3200);
+  }
+
+  function showHudBriefly() {
+    const hud = document.getElementById('bw-apple-hud');
+    if (hud) {
+      state.watch.hudVisible = true;
+      hud.classList.remove('idle');
+    }
+    scheduleHudHide();
+  }
+
   function mountActivePlayer() {
-    cleanupPlayer();
     const w = state.watch;
     const srv = w.servers[w.activeServerIndex];
-    if (!srv) return;
+    const stage = document.getElementById('bw-player-stage');
+    if (!stage || !srv) return;
 
+    // Cleanly replace player node without mutating iframe.src (zero Chromium session history leaks!)
+    if (w.hlsInstance) { try { w.hlsInstance.destroy(); } catch (_) {} w.hlsInstance = null; }
+    if (w.hudTimer) { clearTimeout(w.hudTimer); w.hudTimer = null; }
+
+    const item = w.item || {};
     if (srv.kind === 'hls') {
-      const video = document.getElementById('bw-hls-video');
-      const loader = document.getElementById('bw-player-loader');
-      if (!video) return;
-
       const proxied = proxyUrl(srv.url, srv.referer);
-      const finishLoad = () => {
+      stage.innerHTML = `
+        <video id="bw-hls-video" class="player-video" playsinline autoplay crossorigin="anonymous" poster="${esc(item.backdrop || item.poster || '')}">
+          ${w.subtitles.map((sub, i) => `
+            <track kind="subtitles" label="${esc(sub.label)}" srclang="${esc(sub.lang)}" src="${esc(proxyUrl(sub.url, srv.referer || ''))}" ${i === w.activeSubIdx ? 'default' : ''} />
+          `).join('')}
+        </video>
+        <div id="bw-apple-hud" class="apple-hud">
+          <div class="hud-top">
+            <span class="hud-pill" id="bw-hud-quality">Auto HD</span>
+            <div class="hud-top-right">
+              ${w.subtitles.length ? `<button class="hud-pill ${w.activeSubIdx >= 0 ? 'active' : ''}" id="bw-hud-cc">CC</button>` : ''}
+              <button class="hud-pill" id="bw-hud-speed">${w.playbackSpeed}×</button>
+              <button class="hud-pill" data-req-fullscreen="1" aria-label="Fullscreen">${ICONS.fullscreen}</button>
+            </div>
+          </div>
+          <div class="hud-center">
+            <button class="hud-transport" id="bw-hud-rw">-10s</button>
+            <button class="hud-play" id="bw-hud-play" aria-label="Play/Pause">${ICONS.pause}</button>
+            <button class="hud-transport" id="bw-hud-ff">+10s</button>
+          </div>
+          <div class="hud-bottom">
+            <input id="bw-hud-scrub" class="apple-scrubber" type="range" min="0" max="1000" value="0" />
+            <div class="hud-time-row">
+              <span id="bw-hud-cur">0:00</span>
+              <span id="bw-hud-dur">0:00</span>
+            </div>
+          </div>
+        </div>
+        <div id="bw-player-loader" class="player-loading"><div class="spinner"></div><div style="font-size:13px;color:var(--text-2);font-weight:600;">Loading ${esc(srv.name)}…</div></div>
+      `;
+
+      const vid = document.getElementById('bw-hls-video');
+      const loader = document.getElementById('bw-player-loader');
+      const playBtn = document.getElementById('bw-hud-play');
+      const scrub = document.getElementById('bw-hud-scrub');
+      const curEl = document.getElementById('bw-hud-cur');
+      const durEl = document.getElementById('bw-hud-dur');
+      const qualEl = document.getElementById('bw-hud-quality');
+      const ccBtn = document.getElementById('bw-hud-cc');
+      const speedBtn = document.getElementById('bw-hud-speed');
+
+      const finish = () => {
         w.frameLoaded = true;
         if (loader) loader.classList.add('hidden');
         recordServerOutcome(srv.id, true);
+        scheduleHudHide();
       };
-      const failOver = () => {
+      const fail = () => {
         recordServerOutcome(srv.id, false);
         toast(`${srv.name} unavailable, switching…`);
         nextBestServer();
       };
 
       if (window.Hls && window.Hls.isSupported()) {
-        const hls = new window.Hls({
-          enableWorker: false,
-          maxBufferLength: 30,
-          manifestLoadingTimeOut: 12000,
-          fragLoadingTimeOut: 15000
-        });
+        const hls = new window.Hls({ enableWorker: false, maxBufferLength: 30, manifestLoadingTimeOut: 12000, fragLoadingTimeOut: 15000 });
         w.hlsInstance = hls;
         hls.loadSource(proxied);
-        hls.attachMedia(video);
-        hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-          finishLoad();
-          video.play().catch(() => {});
+        hls.attachMedia(vid);
+        hls.on(window.Hls.Events.MANIFEST_PARSED, (_, data) => {
+          w.hlsLevels = (data && data.levels) || [];
+          if (qualEl && w.hlsLevels.length) {
+            const topH = Math.max(...w.hlsLevels.map(l => l.height || 0));
+            qualEl.textContent = topH > 0 ? `${topH}p` : 'Auto HD';
+          }
+          finish();
+          vid.play().catch(() => {});
         });
         hls.on(window.Hls.Events.ERROR, (_, data) => {
           if (data && data.fatal) {
             hls.destroy();
-            if (video.canPlayType('application/vnd.apple.mpegurl')) {
-              video.src = proxied;
-              video.play().catch(() => {});
-            } else {
-              failOver();
-            }
+            if (vid.canPlayType('application/vnd.apple.mpegurl')) { vid.src = proxied; vid.play().catch(() => {}); }
+            else fail();
           }
         });
       } else {
-        video.src = proxied;
-        video.addEventListener('loadedmetadata', () => { finishLoad(); video.play().catch(() => {}); }, { once: true });
-        video.addEventListener('error', failOver, { once: true });
+        vid.src = proxied;
+        vid.addEventListener('loadedmetadata', () => { finish(); vid.play().catch(() => {}); }, { once: true });
+        vid.addEventListener('error', fail, { once: true });
       }
 
-      if (w.activeSubIdx >= 0 && video.textTracks && video.textTracks[w.activeSubIdx]) {
-        video.textTracks[w.activeSubIdx].mode = 'showing';
+      if (vid.textTracks) {
+        for (let i = 0; i < vid.textTracks.length; i++) vid.textTracks[i].mode = (i === w.activeSubIdx) ? 'showing' : 'hidden';
       }
-      video.playbackRate = w.playbackSpeed || 1;
+      vid.playbackRate = w.playbackSpeed || 1;
+
+      vid.addEventListener('play', () => { if (playBtn) playBtn.innerHTML = ICONS.pause; scheduleHudHide(); });
+      vid.addEventListener('pause', () => { if (playBtn) playBtn.innerHTML = ICONS.play; showHudBriefly(); });
+      vid.addEventListener('timeupdate', () => {
+        if (!vid.duration || !isFinite(vid.duration)) return;
+        if (curEl) curEl.textContent = fmtTime(vid.currentTime);
+        if (durEl) durEl.textContent = fmtTime(vid.duration);
+        if (scrub && !scrub.dataset.dragging) scrub.value = String(Math.round((vid.currentTime / vid.duration) * 1000));
+      });
+      stage.addEventListener('click', (ev) => {
+        if (ev.target.closest('button,input')) return;
+        if (w.hudVisible && !vid.paused) {
+          w.hudVisible = false;
+          document.getElementById('bw-apple-hud')?.classList.add('idle');
+        } else {
+          showHudBriefly();
+        }
+      });
+
+      playBtn?.addEventListener('click', () => { if (vid.paused) vid.play().catch(() => {}); else vid.pause(); showHudBriefly(); });
+      document.getElementById('bw-hud-rw')?.addEventListener('click', () => { vid.currentTime = Math.max(0, vid.currentTime - 10); showHudBriefly(); });
+      document.getElementById('bw-hud-ff')?.addEventListener('click', () => { vid.currentTime = Math.min(vid.duration || 99999, vid.currentTime + 10); showHudBriefly(); });
+      scrub?.addEventListener('input', () => { scrub.dataset.dragging = '1'; if (vid.duration) vid.currentTime = (Number(scrub.value) / 1000) * vid.duration; });
+      scrub?.addEventListener('change', () => { delete scrub.dataset.dragging; showHudBriefly(); });
+
+      qualEl?.addEventListener('click', () => {
+        if (!w.hlsInstance || !w.hlsLevels.length) return;
+        const nextLvl = w.activeLevel + 1 >= w.hlsLevels.length ? -1 : w.activeLevel + 1;
+        w.activeLevel = nextLvl;
+        w.hlsInstance.currentLevel = nextLvl;
+        qualEl.textContent = nextLvl === -1 ? 'Auto HD' : `${w.hlsLevels[nextLvl].height || 'HD'}p`;
+        showHudBriefly();
+      });
+      ccBtn?.addEventListener('click', () => {
+        w.activeSubIdx = w.activeSubIdx >= 0 ? -1 : 0;
+        state.prefCaptions = w.activeSubIdx >= 0;
+        saveJson(KEYS.PREF_CAPTIONS, state.prefCaptions);
+        if (vid.textTracks) for (let i = 0; i < vid.textTracks.length; i++) vid.textTracks[i].mode = (i === w.activeSubIdx) ? 'showing' : 'hidden';
+        ccBtn.classList.toggle('active', w.activeSubIdx >= 0);
+        showHudBriefly();
+      });
+      speedBtn?.addEventListener('click', () => {
+        const speeds = [1, 1.25, 1.5, 2, 0.75];
+        w.playbackSpeed = speeds[(speeds.indexOf(w.playbackSpeed) + 1) % speeds.length];
+        vid.playbackRate = w.playbackSpeed;
+        speedBtn.textContent = `${w.playbackSpeed}×`;
+        showHudBriefly();
+      });
     } else {
+      stage.innerHTML = `
+        <iframe
+          id="bw-player-frame"
+          class="player-iframe"
+          src="${esc(srv.url)}"
+          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+          allowfullscreen
+          webkitallowfullscreen
+          mozallowfullscreen
+          referrerpolicy="origin"
+        ></iframe>
+        <div id="bw-player-loader" class="player-loading"><div class="spinner"></div><div style="font-size:13px;color:var(--text-2);font-weight:600;">Connecting ${esc(srv.name)}…</div></div>
+      `;
       const frame = document.getElementById('bw-player-frame');
       const loader = document.getElementById('bw-player-loader');
       if (frame) {
@@ -1322,8 +1353,7 @@
     w.activeServerIndex = idx;
     w.frameLoaded = false;
     w.drawerOpen = false;
-    render();
-    syncDockAndNavState();
+    updateWatchStatusAndControlsInPlace();
     mountActivePlayer();
     toast(`Switched to ${srv.name}`);
   }
@@ -1332,69 +1362,47 @@
     const w = state.watch;
     if (w.servers.length <= 1) return;
     const cur = w.servers[w.activeServerIndex];
-    if (cur) {
-      w.failedIds.add(cur.id);
-      recordServerOutcome(cur.id, false);
-    }
-    let bestIdx = -1;
-    let bestSc = -Infinity;
+    if (cur) { w.failedIds.add(cur.id); recordServerOutcome(cur.id, false); }
+    const isAni = w.type === 'anime';
+    const needDubCC = isAni && w.audio === 'dub' && state.prefCaptions && w.subtitles.length > 0;
+    let bestIdx = -1; let bestSc = -Infinity;
     w.servers.forEach((s, i) => {
       if (i === w.activeServerIndex) return;
-      const sc = scoreServer(s, w.probeMap[s.url], w.failedIds);
+      const sc = scoreServer(s, w.probeMap[s.url], w.failedIds, isAni, needDubCC);
       if (sc > bestSc) { bestSc = sc; bestIdx = i; }
     });
-    if (bestIdx === -1) {
-      w.failedIds.clear();
-      bestIdx = (w.activeServerIndex + 1) % w.servers.length;
-    }
+    if (bestIdx === -1) { w.failedIds.clear(); bestIdx = (w.activeServerIndex + 1) % w.servers.length; }
     selectWatchServer(bestIdx);
   }
 
   function requestPlayerFullscreen() {
-    const vid = document.getElementById('bw-hls-video');
     const stage = document.getElementById('bw-player-stage');
-    const target = vid || stage;
-    if (!target) return;
-    if (target.requestFullscreen) target.requestFullscreen().catch(() => {});
-    else if (target.webkitRequestFullscreen) target.webkitRequestFullscreen();
-    else if (vid && vid.webkitEnterFullscreen) vid.webkitEnterFullscreen();
+    if (!stage) return;
+    if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {});
+    else if (stage.webkitRequestFullscreen) stage.webkitRequestFullscreen();
   }
 
-  /* ===================== BETTER WORK NATIVE DOWNLOADS ====================== */
+  /* ===================== BETTER WORK DOWNLOADS =========================== */
 
   async function openBetterWorkDownloadSheet(item, season, episode, audio) {
     if (!item) return;
     state.downloadModal = {
-      open: true,
-      resolving: true,
-      item,
-      season: season || 1,
-      episode: episode || 1,
-      audio: audio || state.prefAnimeAudio,
-      cinemaTracks: [],
-      animeResolved: null
+      open: true, resolving: true, item, season: season || 1, episode: episode || 1,
+      audio: audio || state.prefAnimeAudio, cinemaTracks: [], animeResolved: null
     };
     syncDockAndNavState();
     renderModalOnly();
-
     try {
-      if (item.type === 'anime') {
-        state.downloadModal.animeResolved = await resolveDirectAnimeStreams(item.id, item.malId, state.downloadModal.episode, state.downloadModal.audio);
-      } else {
-        state.downloadModal.cinemaTracks = await resolveDirectCinemaStreams(item.id, item.type, state.downloadModal.season, state.downloadModal.episode);
-      }
+      if (item.type === 'anime') state.downloadModal.animeResolved = await resolveAnimeDirectAndCaptions(item.id, item.malId, state.downloadModal.episode, state.downloadModal.audio);
+      else state.downloadModal.cinemaTracks = await resolveDirectCinemaStreams(item.id, item.type, state.downloadModal.season, state.downloadModal.episode);
     } catch (_) {}
     state.downloadModal.resolving = false;
     renderModalOnly();
   }
 
   function formatDownloadFilename(item, season, episode, audioOrLang) {
-    if (item.type === 'anime') {
-      return `[Anime] ${item.title} - Ep ${String(episode).padStart(2, '0')} (${String(audioOrLang || 'sub').toUpperCase()})`;
-    }
-    if (item.type === 'series') {
-      return `${item.title} S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
-    }
+    if (item.type === 'anime') return `[Anime] ${item.title} - Ep ${String(episode).padStart(2, '0')} (${String(audioOrLang || 'sub').toUpperCase()})`;
+    if (item.type === 'series') return `${item.title} S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
     return item.year ? `${item.title} (${item.year})` : item.title;
   }
 
@@ -1406,19 +1414,12 @@
   }
 
   async function queueNextAnimeEpisodes(count = 3) {
-    const m = state.downloadModal;
-    const item = m.item;
-    if (!item) return;
-    const maxEp = Math.max(m.episode + count - 1, Number(item.episodes) || 999);
-    const startEp = m.episode;
-    const endEp = Math.min(maxEp, startEp + count - 1);
-    state.downloadModal.open = false;
-    syncDockAndNavState();
-    renderModalOnly();
-    toast(`Queueing Episodes ${startEp}–${endEp}…`);
-
-    for (let ep = startEp; ep <= endEp; ep++) {
-      const res = await resolveDirectAnimeStreams(item.id, item.malId, ep, m.audio);
+    const m = state.downloadModal; const item = m.item; if (!item) return;
+    const endEp = Math.min(Math.max(m.episode + count - 1, Number(item.episodes) || 999), m.episode + count - 1);
+    state.downloadModal.open = false; syncDockAndNavState(); renderModalOnly();
+    toast(`Queueing Episodes ${m.episode}–${endEp}…`);
+    for (let ep = m.episode; ep <= endEp; ep++) {
+      const res = await resolveAnimeDirectAndCaptions(item.id, item.malId, ep, m.audio);
       const url = (res && res.streams && res.streams[0] && res.streams[0].url)
         || `https://megaplay.buzz/stream/mal/${encodeURIComponent(item.malId || item.id)}/${ep}/${m.audio}`;
       dispatchDownloadToDownByIt(url, formatDownloadFilename(item, 1, ep, m.audio), item.poster || item.backdrop, 'https://megaplay.buzz/', true);
@@ -1427,13 +1428,8 @@
 
   /* ===================== SEARCH EXECUTION ================================== */
 
-  function currentSearchScope() {
-    return state.mode === 'anime' ? state.search.animeScope : state.search.cinemaScope;
-  }
-
-  function currentSearchGenre() {
-    return state.mode === 'anime' ? state.search.animeGenre : state.search.cinemaGenre;
-  }
+  function currentSearchScope() { return state.mode === 'anime' ? state.search.animeScope : state.search.cinemaScope; }
+  function currentSearchGenre() { return state.mode === 'anime' ? state.search.animeGenre : state.search.cinemaGenre; }
 
   function runFuzzyLocalSearch(q) {
     const scope = currentSearchScope();
@@ -1455,41 +1451,23 @@
   }
 
   function onSearchInput(val) {
-    state.search.query = val;
-    syncDockAndNavState();
+    state.search.query = val; syncDockAndNavState();
     const trimmed = val.trim();
-
-    if (state.search.debounceTimer) {
-      clearTimeout(state.search.debounceTimer);
-      state.search.debounceTimer = null;
-    }
-
-    if (!trimmed) {
-      state.search.seq++;
-      state.search.results = [];
-      state.search.loading = false;
-      updateSearchResultsDom();
-      return;
-    }
-
+    if (state.search.debounceTimer) { clearTimeout(state.search.debounceTimer); state.search.debounceTimer = null; }
+    if (!trimmed) { state.search.seq++; state.search.results = []; state.search.loading = false; updateSearchResultsDom(); return; }
     state.search.results = runFuzzyLocalSearch(trimmed).slice(0, 30);
     state.search.loading = true;
     updateSearchResultsDom();
-
     state.search.debounceTimer = setTimeout(() => executeLiveSearch(trimmed), 220);
   }
 
   async function selectSearchGenre(genre) {
-    if (state.mode === 'anime') state.search.animeGenre = genre;
-    else state.search.cinemaGenre = genre;
-    syncDockAndNavState();
-    render();
+    if (state.mode === 'anime') state.search.animeGenre = genre; else state.search.cinemaGenre = genre;
+    syncDockAndNavState(); render();
     if (!state.search.query.trim() && genre !== 'All') {
-      state.search.loading = true;
-      updateSearchResultsDom();
+      state.search.loading = true; updateSearchResultsDom();
       state.search.genreBrowseResults = await fetchGenreBatch(state.mode, genre).catch(() => []);
-      state.search.loading = false;
-      updateSearchResultsDom();
+      state.search.loading = false; updateSearchResultsDom();
     }
   }
 
@@ -1502,32 +1480,21 @@
 
     let fetched = [];
     if (isAni) {
-      const q = `query($s: String) {
-        Page(page: 1, perPage: 24) { media(type: ANIME, search: $s, sort: POPULARITY_DESC, isAdult: false) { ${ANILIST_FIELDS} } }
-      }`;
+      const q = `query($s: String) { Page(page: 1, perPage: 24) { media(type: ANIME, search: $s, sort: POPULARITY_DESC, isAdult: false) { ${ANILIST_LIST_FIELDS} } } }`;
       const d = await queryAniList(q, { s: query }).catch(() => ({}));
       fetched = ((d.Page && d.Page.media) || []).map(mapAniList).filter(Boolean);
     } else {
       const jobs = [];
       if (scope === 'all' || scope === 'movie') {
-        jobs.push(
-          apiFetchJson(`https://v3-cinemeta.strem.io/catalog/movie/top/search=${encoded}.json`)
-            .then(r => (r.metas || []).slice(0, 18).map(m => mapCinemeta(m, 'movie')).filter(Boolean))
-            .catch(() => [])
-        );
+        jobs.push(apiFetchJson(`https://v3-cinemeta.strem.io/catalog/movie/top/search=${encoded}.json`).then(r => (r.metas || []).slice(0, 18).map(m => mapCinemeta(m, 'movie')).filter(Boolean)).catch(() => []));
       }
       if (scope === 'all' || scope === 'series') {
-        jobs.push(
-          apiFetchJson(`https://v3-cinemeta.strem.io/catalog/series/top/search=${encoded}.json`)
-            .then(r => (r.metas || []).slice(0, 18).map(s => mapCinemeta(s, 'series')).filter(Boolean))
-            .catch(() => [])
-        );
+        jobs.push(apiFetchJson(`https://v3-cinemeta.strem.io/catalog/series/top/search=${encoded}.json`).then(r => (r.metas || []).slice(0, 18).map(s => mapCinemeta(s, 'series')).filter(Boolean)).catch(() => []));
       }
       fetched = (await Promise.all(jobs)).flat();
     }
 
     if (state.search.seq !== seq) return;
-
     const mergedMap = new Map();
     [...runFuzzyLocalSearch(query), ...fetched].forEach(it => {
       if (!it || it.universe !== (isAni ? 'anime' : 'cinema')) return;
@@ -1539,26 +1506,17 @@
       mergedMap.set(cacheKey(it.type, it.id), it);
     });
 
-    state.search.results = Array.from(mergedMap.values())
-      .map(item => ({ item, score: Math.max(scoreMatch(item, query), 100) }))
-      .sort((a, b) => b.score - a.score)
-      .map(x => x.item)
-      .slice(0, 42);
+    state.search.results = Array.from(mergedMap.values()).map(item => ({ item, score: Math.max(scoreMatch(item, query), 100) })).sort((a, b) => b.score - a.score).map(x => x.item).slice(0, 42);
     state.search.loading = false;
 
     if (query.length >= 2) {
-      if (isAni) {
-        state.recentsAnime = [query, ...state.recentsAnime.filter(x => x.toLowerCase() !== query.toLowerCase())].slice(0, 8);
-        saveJson(KEYS.RECENTS_ANIME, state.recentsAnime);
-      } else {
-        state.recentsCinema = [query, ...state.recentsCinema.filter(x => x.toLowerCase() !== query.toLowerCase())].slice(0, 8);
-        saveJson(KEYS.RECENTS_CINEMA, state.recentsCinema);
-      }
+      if (isAni) { state.recentsAnime = [query, ...state.recentsAnime.filter(x => x.toLowerCase() !== query.toLowerCase())].slice(0, 8); saveJson(KEYS.RECENTS_ANIME, state.recentsAnime); }
+      else { state.recentsCinema = [query, ...state.recentsCinema.filter(x => x.toLowerCase() !== query.toLowerCase())].slice(0, 8); saveJson(KEYS.RECENTS_CINEMA, state.recentsCinema); }
     }
     updateSearchResultsDom();
   }
 
-  /* ===================== RENDERERS ========================================= */
+  /* ===================== UI RENDERERS ====================================== */
 
   function renderTopBar() {
     const isAnime = state.mode === 'anime';
@@ -1596,9 +1554,7 @@
     if (!items || !items.length) return '';
     return `
       <section class="section">
-        <div class="section-header">
-          <div class="section-title">Top 10 Trending <span class="section-tag">LIVE</span></div>
-        </div>
+        <div class="section-header"><div class="section-title">Top 10 Trending <span class="section-tag">LIVE</span></div></div>
         <div class="rail">
           ${items.slice(0, 10).map((it, idx) => `
             <div class="top10-card" data-open-detail="${esc(it.type)}|${esc(it.id)}">
@@ -1615,9 +1571,7 @@
     if (!items || !items.length) return '';
     return `
       <section class="section">
-        <div class="section-header">
-          <div class="section-title">${esc(title)}${tag ? ` <span class="section-tag">${esc(tag)}</span>` : ''}</div>
-        </div>
+        <div class="section-header"><div class="section-title">${esc(title)}${tag ? ` <span class="section-tag">${esc(tag)}</span>` : ''}</div></div>
         <div class="rail">${items.map(renderPosterCard).join('')}</div>
       </section>
     `;
@@ -1647,7 +1601,7 @@
             ${item.description ? `<div class="hero-desc">${esc(item.description)}</div>` : ''}
             <div class="hero-actions">
               <button class="btn btn-primary" data-hero-watch="${esc(item.type)}|${esc(item.id)}">${ICONS.play} Watch</button>
-              <button class="btn btn-glass ${saved ? 'saved' : ''}" data-hero-save="${esc(item.type)}|${esc(item.id)}">${saved ? ICONS.check : ICONS.plus} ${saved ? 'My List' : 'My List'}</button>
+              <button class="btn btn-glass ${saved ? 'saved' : ''}" data-hero-save="${esc(item.type)}|${esc(item.id)}">${saved ? ICONS.check : ICONS.plus} My List</button>
             </div>
             <div class="hero-dots">
               ${list.map((_, i) => `<button class="hero-dot ${i === idx ? 'active' : ''}" data-hero-dot="${i}" aria-label="Slide ${i + 1}"></button>`).join('')}
@@ -1709,10 +1663,7 @@
                 </div>
                 <div class="wide-meta">
                   <div class="wide-title">${esc(d.title || d.fileName)}</div>
-                  <div class="wide-sub">
-                    <span>${done ? 'Ready Offline' : `${d.status === 'QUEUED' ? 'Queued' : `${Math.round(pct)}%`}`}</span>
-                    <span>${esc(d.qualityLabel || '')}</span>
-                  </div>
+                  <div class="wide-sub"><span>${done ? 'Ready Offline' : (d.status === 'QUEUED' ? 'Queued' : `${Math.round(pct)}%`)}</span><span>${esc(d.qualityLabel || '')}</span></div>
                 </div>
               </div>
             `;
@@ -1727,8 +1678,8 @@
     const genres = isAnime ? ANIME_GENRES : CINEMA_GENRES;
     const loaded = isAnime ? state.catalogLoaded.anime : state.catalogLoaded.cinema;
     const pool = isAnime
-      ? [...state.anime.top10, ...state.anime.airing, ...state.anime.popular, ...state.anime.classics, ...state.anime.movies]
-      : [...state.cinema.top10, ...state.cinema.latest, ...state.cinema.classics, ...state.cinema.movies, ...state.cinema.series];
+      ? [...state.anime.top10, ...state.anime.airing, ...state.anime.popular, ...state.anime.classics, ...state.anime.action, ...state.anime.fantasy, ...state.anime.romance]
+      : [...state.cinema.top10, ...state.cinema.latest, ...state.cinema.classics, ...state.cinema.movies, ...state.cinema.series, ...state.cinema.action, ...state.cinema.scifi, ...state.cinema.thriller];
     const picked = loaded ? getForYouRecommendations(pool, isAnime ? state.anime.top10.slice(0, 4) : state.cinema.top10.slice(0, 4)) : [];
     const byw = loaded ? getBecauseYouWatched(pool) : null;
 
@@ -1749,23 +1700,21 @@
         </section>
       `;
     } else if (!loaded) {
-      bodyHtml = `
-        <section class="section">
-          <div class="section-header"><div class="section-title">Loading ${isAnime ? 'Anime' : 'Cinema'}…</div></div>
-          <div class="rail">${Array(5).fill('<div class="poster-card"><div class="poster-frame skeleton"></div></div>').join('')}</div>
-        </section>
-      `;
+      bodyHtml = `<section class="section"><div class="section-header"><div class="section-title">Loading ${isAnime ? 'Anime' : 'Cinema'}…</div></div><div class="rail">${Array(5).fill('<div class="poster-card"><div class="poster-frame skeleton"></div></div>').join('')}</div></section>`;
     } else if (isAnime) {
       bodyHtml = `
         ${renderContinueWatching()}
         <div id="bw-offline-slot">${renderOfflineDownloads()}</div>
         ${renderTop10Rail(state.anime.top10)}
         ${byw ? renderRail(`Because You Watched ${byw.title}`, byw.items) : ''}
-        ${picked.length ? renderRail('Picked For Your Taste', picked, 'FOR YOU') : ''}
-        ${renderRail('Airing Now · Latest Episodes', state.anime.airing, 'NEW')}
-        ${renderRail('Most Popular Anime', state.anime.popular)}
+        ${picked.length ? renderRail('Recommended For You', picked, 'FOR YOU') : ''}
+        ${renderRail('Airing Now · New Episodes', state.anime.airing, 'NEW')}
+        ${renderRail('Action & Shonen', state.anime.action)}
         ${renderRail('All-Time Favorites & Classics', state.anime.classics, 'CLASSIC')}
-        ${renderRail('Anime Movies', state.anime.movies)}
+        ${renderRail('Fantasy & Isekai', state.anime.fantasy)}
+        ${renderRail('Most Popular Anime', state.anime.popular)}
+        ${renderRail('Romance & Drama', state.anime.romance)}
+        ${renderRail('Anime Films', state.anime.movies)}
       `;
     } else {
       bodyHtml = `
@@ -1773,20 +1722,21 @@
         <div id="bw-offline-slot">${renderOfflineDownloads()}</div>
         ${renderTop10Rail(state.cinema.top10)}
         ${byw ? renderRail(`Because You Watched ${byw.title}`, byw.items) : ''}
-        ${picked.length ? renderRail('Picked For You', picked, 'FOR YOU') : ''}
+        ${picked.length ? renderRail('Recommended For You', picked, 'FOR YOU') : ''}
         ${renderRail('Latest Releases', state.cinema.latest, 'NEW')}
         ${renderRail('Popular Movies', state.cinema.movies)}
         ${renderRail('Popular TV Series', state.cinema.series)}
         ${renderRail('All-Time Favorites & Classics', state.cinema.classics, 'TOP RATED')}
+        ${renderRail('Action & Blockbusters', state.cinema.action)}
+        ${renderRail('Sci-Fi & Mind-Benders', state.cinema.scifi)}
+        ${renderRail('Crime & Thrillers', state.cinema.thriller)}
       `;
     }
 
     return `
       ${renderTopBar()}
       <div id="bw-hero-slot">${renderHeroCard()}</div>
-      <div class="genre-strip">
-        ${genres.map(g => `<button class="pill-chip ${state.selectedGenre === g ? 'active' : ''}" data-genre="${esc(g)}">${esc(g)}</button>`).join('')}
-      </div>
+      <div class="genre-strip">${genres.map(g => `<button class="pill-chip ${state.selectedGenre === g ? 'active' : ''}" data-genre="${esc(g)}">${esc(g)}</button>`).join('')}</div>
       ${bodyHtml}
     `;
   }
@@ -1805,27 +1755,18 @@
       <div class="search-box-wrap">
         <div class="search-box">
           ${ICONS.search}
-          <input
-            id="bw-search-input"
-            class="search-input"
-            type="search"
-            autocomplete="off"
-            autocorrect="off"
+          <input id="bw-search-input" class="search-input" type="search" autocomplete="off" autocorrect="off"
             placeholder="${isAni ? 'Search Anime titles…' : 'Search Movies & TV series…'}"
-            value="${esc(state.search.query)}"
-          />
+            value="${esc(state.search.query)}" />
           ${state.search.query ? `<button class="search-clear" id="bw-search-clear" aria-label="Clear">×</button>` : ''}
         </div>
       </div>
-
       <div class="genre-strip" style="padding-top:4px;padding-bottom:4px;">
         ${scopes.map(sc => `<button class="pill-chip ${scope === sc.id ? 'active' : ''}" data-search-scope="${sc.id}">${sc.label}</button>`).join('')}
       </div>
-
       <div class="genre-strip" style="padding-top:6px;padding-bottom:8px;">
         ${genres.map(g => `<button class="pill-chip ${selGenre === g ? 'active' : ''}" data-search-genre="${esc(g)}">${esc(g)}</button>`).join('')}
       </div>
-
       <div id="bw-search-body">${renderSearchBody()}</div>
     `;
   }
@@ -1838,57 +1779,25 @@
 
     if (!trimmed) {
       if (selGenre !== 'All') {
-        if (state.search.loading) {
-          return `<div class="poster-grid">${Array(9).fill('<div class="poster-card"><div class="poster-frame skeleton"></div></div>').join('')}</div>`;
-        }
+        if (state.search.loading) return `<div class="poster-grid">${Array(9).fill('<div class="poster-card"><div class="poster-frame skeleton"></div></div>').join('')}</div>`;
         return state.search.genreBrowseResults.length
-          ? `<div class="section-header" style="padding-top:6px;"><div class="section-title">${esc(selGenre)} ${isAni ? 'Anime' : 'Cinema'}</div></div>
-             <div class="poster-grid">${state.search.genreBrowseResults.map(renderPosterCard).join('')}</div>`
+          ? `<div class="section-header" style="padding-top:6px;"><div class="section-title">${esc(selGenre)} ${isAni ? 'Anime' : 'Cinema'}</div></div><div class="poster-grid">${state.search.genreBrowseResults.map(renderPosterCard).join('')}</div>`
           : `<div class="empty-state"><div class="empty-title">No ${esc(selGenre)} titles found</div></div>`;
       }
-
       const recentsHtml = recents.length ? `
         <section class="section" style="margin-top:8px;">
-          <div class="section-header">
-            <div class="section-title">Recent ${isAni ? 'Anime' : 'Cinema'} Searches</div>
-            <button class="section-action" data-clear-recents="1">Clear History</button>
-          </div>
-          <div class="recent-chips">
-            ${recents.map(r => `<button class="pill-chip" data-quick-search="${esc(r)}">${esc(r)}</button>`).join('')}
-          </div>
-        </section>
-      ` : '';
-
+          <div class="section-header"><div class="section-title">Recent Searches</div><button class="section-action" data-clear-recents="1">Clear History</button></div>
+          <div class="recent-chips">${recents.map(r => `<button class="pill-chip" data-quick-search="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+        </section>` : '';
       const trending = isAni ? state.anime.top10 : state.cinema.top10;
-      const picksHtml = trending.length ? `
-        <section class="section">
-          <div class="section-header"><div class="section-title">Trending ${isAni ? 'Anime' : 'Cinema'}</div></div>
-          <div class="poster-grid">${trending.slice(0, 9).map(renderPosterCard).join('')}</div>
-        </section>
-      ` : '';
-
+      const picksHtml = trending.length ? `<section class="section"><div class="section-header"><div class="section-title">Trending ${isAni ? 'Anime' : 'Cinema'}</div></div><div class="poster-grid">${trending.slice(0, 9).map(renderPosterCard).join('')}</div></section>` : '';
       return recentsHtml + picksHtml;
     }
 
-    if (state.search.loading && !state.search.results.length) {
-      return `<div class="poster-grid">${Array(9).fill('<div class="poster-card"><div class="poster-frame skeleton"></div></div>').join('')}</div>`;
-    }
+    if (state.search.loading && !state.search.results.length) return `<div class="poster-grid">${Array(9).fill('<div class="poster-card"><div class="poster-frame skeleton"></div></div>').join('')}</div>`;
+    if (!state.search.results.length) return `<div class="empty-state"><div class="empty-title">No matches for "${esc(trimmed)}"</div></div>`;
 
-    if (!state.search.results.length) {
-      return `
-        <div class="empty-state">
-          <div class="empty-title">No ${isAni ? 'Anime' : 'Cinema'} matches for "${esc(trimmed)}"</div>
-          <div class="empty-sub">Try clearing the genre filter or switch ${isAni ? 'to Cinema' : 'to Anime'} at top.</div>
-        </div>
-      `;
-    }
-
-    return `
-      <div class="section-header" style="padding-top:6px;">
-        <div class="section-title">${state.search.results.length} ${isAni ? 'Anime' : 'Cinema'} Results</div>
-      </div>
-      <div class="poster-grid">${state.search.results.map(renderPosterCard).join('')}</div>
-    `;
+    return `<div class="section-header" style="padding-top:6px;"><div class="section-title">${state.search.results.length} Results</div></div><div class="poster-grid">${state.search.results.map(renderPosterCard).join('')}</div>`;
   }
 
   function updateSearchResultsDom() {
@@ -1897,15 +1806,8 @@
     const box = document.querySelector('.search-box');
     if (body) body.innerHTML = renderSearchBody();
     if (box) {
-      if (state.search.query && !clearBtn) {
-        const btn = document.createElement('button');
-        btn.className = 'search-clear';
-        btn.id = 'bw-search-clear';
-        btn.textContent = '×';
-        box.appendChild(btn);
-      } else if (!state.search.query && clearBtn) {
-        clearBtn.remove();
-      }
+      if (state.search.query && !clearBtn) { const btn = document.createElement('button'); btn.className = 'search-clear'; btn.id = 'bw-search-clear'; btn.textContent = '×'; box.appendChild(btn); }
+      else if (!state.search.query && clearBtn) clearBtn.remove();
     }
   }
 
@@ -1914,40 +1816,169 @@
     const saved = activeWatchlist();
     const hist = activeHistory();
     const tab = state.watchlistTab;
-
     return `
       ${renderTopBar()}
       <div class="page-header">
         <h1 class="page-title">${isAni ? 'Anime' : 'Cinema'} Library</h1>
         ${tab === 'history' && hist.length ? `<button class="section-action" data-clear-history="1">Clear All</button>` : ''}
       </div>
-
       <div class="segmented">
         <button class="seg-btn ${tab === 'saved' ? 'active' : ''}" data-wl-tab="saved">Wishlist (${saved.length})</button>
         <button class="seg-btn ${tab === 'history' ? 'active' : ''}" data-wl-tab="history">History (${hist.length})</button>
       </div>
-
       ${tab === 'saved'
-        ? (saved.length
-          ? `<div class="poster-grid">${saved.map(renderPosterCard).join('')}</div>`
-          : `<div class="empty-state"><div class="empty-title">Empty ${isAni ? 'Anime' : 'Cinema'} Wishlist</div><div class="empty-sub">Tap + My List on any title to save it here.</div></div>`)
+        ? (saved.length ? `<div class="poster-grid">${saved.map(renderPosterCard).join('')}</div>` : `<div class="empty-state"><div class="empty-title">Empty Wishlist</div><div class="empty-sub">Tap + My List on any title to save it here.</div></div>`)
         : (hist.length
-          ? `<div class="ep-list">
-              ${hist.map(h => `
-                <div class="ep-row" data-resume="${esc(h.type)}|${esc(h.id)}|${h.season || 1}|${h.episode || 1}|${esc(h.audio || 'sub')}">
-                  <img class="ep-row-thumb" src="${esc(h.backdrop || h.poster || FALLBACK_POSTER)}" loading="lazy" alt="" onerror="this.onerror=null;this.src='${FALLBACK_POSTER}'" />
-                  <div class="ep-row-info">
-                    <div class="ep-row-num">${esc(h.type.toUpperCase())}</div>
-                    <div class="ep-row-title">${esc(h.title)}</div>
-                    <div class="ep-row-desc">${h.type === 'series' ? `Season ${h.season} · Ep ${h.episode}` : (h.type === 'anime' ? `Episode ${h.episode} · ${(h.audio || 'sub').toUpperCase()}` : 'Movie')}</div>
-                  </div>
-                  <button class="hist-del-btn" data-remove-hist="${esc(h.type)}|${esc(h.id)}" aria-label="Remove item">${ICONS.trash}</button>
+          ? `<div class="ep-list">${hist.map(h => `
+              <div class="ep-row" data-resume="${esc(h.type)}|${esc(h.id)}|${h.season || 1}|${h.episode || 1}|${esc(h.audio || 'sub')}">
+                <div class="ep-row-thumb-wrap"><img class="ep-row-thumb" src="${esc(h.backdrop || h.poster || FALLBACK_POSTER)}" loading="lazy" alt="" onerror="this.onerror=null;this.src='${FALLBACK_POSTER}'" /></div>
+                <div class="ep-row-info">
+                  <div class="ep-row-num">${esc(h.type.toUpperCase())}</div>
+                  <div class="ep-row-title">${esc(h.title)}</div>
+                  <div class="ep-row-desc">${h.type === 'series' ? `Season ${h.season} · Ep ${h.episode}` : (h.type === 'anime' ? `Episode ${h.episode} · ${(h.audio || 'sub').toUpperCase()}` : 'Movie')}</div>
                 </div>
-              `).join('')}
-            </div>`
-          : `<div class="empty-state"><div class="empty-title">No ${isAni ? 'Anime' : 'Cinema'} History</div><div class="empty-sub">Shows and movies you watch appear here.</div></div>`)
+                <button class="hist-del-btn" data-remove-hist="${esc(h.type)}|${esc(h.id)}" aria-label="Remove item">${ICONS.trash}</button>
+              </div>
+            `).join('')}</div>`
+          : `<div class="empty-state"><div class="empty-title">No Watch History</div></div>`)
       }
     `;
+  }
+
+  /* ---- Shared Smart Adaptive Episodes Renderer (24-Episode Threshold + Previews!) ---- */
+  function renderAdaptiveEpisodes({ type, id, item, currentSeason, currentEpisode, activeEpPage, isWatchView, seasonsData }) {
+    const clickAttr = isWatchView ? 'data-watch-ep' : 'data-play-ep';
+
+    if (type === 'anime') {
+      const totalEps = Math.max(isWatchView ? (currentEpisode + 2) : 1, Number(item.episodes) || 24);
+      const streamEps = Array.isArray(item.streamingEpisodes) ? item.streamingEpisodes : [];
+
+      // If total <= 24: show proper rich Apple/YouTube-style Episode Cards with Previews!
+      if (totalEps <= 24) {
+        const cards = [];
+        for (let n = 1; n <= totalEps; n++) {
+          const se = streamEps[n - 1] || null;
+          const watched = isEpisodeWatched('anime', id, 1, n);
+          const isCur = isWatchView && currentEpisode === n;
+          const rawTitle = se && se.title ? se.title.replace(/^Episode\s+\d+\s*[-:]\s*/i, '') : `Episode ${n}`;
+          const thumb = (se && se.thumbnail) || item.backdrop || item.poster || FALLBACK_POSTER;
+          cards.push(`
+            <div class="ep-row ${isCur ? 'active' : (watched ? 'watched' : '')}" ${clickAttr}="1|${n}">
+              <div class="ep-row-thumb-wrap">
+                <img class="ep-row-thumb" src="${esc(thumb)}" loading="lazy" alt="" onerror="this.onerror=null;this.src='${FALLBACK_POSTER}'" />
+                <span class="ep-row-badge">EP ${n}</span>
+              </div>
+              <div class="ep-row-info">
+                <div class="ep-row-num">${isCur ? 'NOW PLAYING' : `EPISODE ${n}`}${watched && !isCur ? '<span class="ep-watched-dot">✓ Watched</span>' : ''}</div>
+                <div class="ep-row-title">${esc(rawTitle)}</div>
+                <div class="ep-row-desc">${esc(item.title)} · ${item.runtime || '24m'}</div>
+              </div>
+            </div>
+          `);
+        }
+        return `
+          <section class="section" style="${isWatchView ? 'margin-top:8px;' : ''}">
+            <div class="section-header"><div class="section-title">Episodes (${totalEps})</div></div>
+            <div class="ep-list">${cards.join('')}</div>
+          </section>
+        `;
+      }
+
+      // If total > 24 (hundreds of episodes!): clean 24-episode chunk selector + numbered grid!
+      const pageSize = 24;
+      const pages = Math.ceil(totalEps / pageSize);
+      const curPage = Math.max(0, Math.min(pages - 1, activeEpPage || 0));
+      const start = curPage * pageSize + 1;
+      const end = Math.min(totalEps, start + pageSize - 1);
+      const pageAttr = isWatchView ? 'data-watch-ep-page' : 'data-ep-page';
+      const nums = [];
+      for (let n = start; n <= end; n++) nums.push(n);
+
+      return `
+        <section class="section" style="${isWatchView ? 'margin-top:8px;' : ''}">
+          <div class="section-header">
+            <div class="section-title">Episodes (${totalEps})</div>
+            ${isWatchView ? `<span class="section-tag">Ep ${currentEpisode}</span>` : ''}
+          </div>
+          <div class="genre-strip" style="padding-top:0;padding-bottom:8px;">
+            ${Array.from({ length: pages }, (_, p) => {
+              const a = p * pageSize + 1;
+              const b = Math.min(totalEps, a + pageSize - 1);
+              return `<button class="pill-chip ${curPage === p ? 'active' : ''}" ${pageAttr}="${p}">${a}–${b}</button>`;
+            }).join('')}
+          </div>
+          <div class="ep-grid">
+            ${nums.map(n => {
+              const watched = isEpisodeWatched('anime', id, 1, n);
+              const isCur = isWatchView && currentEpisode === n;
+              return `<button class="ep-num-btn ${isCur ? 'active' : (watched ? 'watched' : '')}" ${clickAttr}="1|${n}">${n}${watched && !isCur ? ' ✓' : ''}</button>`;
+            }).join('')}
+          </div>
+        </section>
+      `;
+    }
+
+    if (type === 'series' && seasonsData) {
+      const seasonNums = Object.keys(seasonsData).map(Number).sort((a, b) => a - b);
+      const eps = seasonsData[currentSeason] || [];
+      const seasonAttr = isWatchView ? 'data-watch-season' : 'data-detail-season';
+
+      const pageSize = 24;
+      const showPagedGrid = eps.length > 24;
+      const pages = showPagedGrid ? Math.ceil(eps.length / pageSize) : 1;
+      const curPage = showPagedGrid ? Math.max(0, Math.min(pages - 1, activeEpPage || 0)) : 0;
+      const pageAttr = isWatchView ? 'data-watch-ep-page' : 'data-ep-page';
+      const slice = showPagedGrid ? eps.slice(curPage * pageSize, (curPage + 1) * pageSize) : eps;
+
+      return `
+        <section class="section" style="${isWatchView ? 'margin-top:8px;' : ''}">
+          <div class="section-header">
+            <div class="section-title">Episodes</div>
+            ${isWatchView ? `<span class="section-tag">S${currentSeason} · E${currentEpisode}</span>` : ''}
+          </div>
+          <div class="genre-strip" style="padding-top:0;padding-bottom:8px;">
+            ${seasonNums.map(sn => `<button class="pill-chip ${currentSeason === sn ? 'active' : ''}" ${seasonAttr}="${sn}">Season ${sn}</button>`).join('')}
+          </div>
+          ${showPagedGrid ? `
+            <div class="genre-strip" style="padding-top:0;padding-bottom:8px;">
+              ${Array.from({ length: pages }, (_, p) => {
+                const a = eps[p * pageSize].episode;
+                const b = eps[Math.min(eps.length - 1, (p + 1) * pageSize - 1)].episode;
+                return `<button class="pill-chip ${curPage === p ? 'active' : ''}" ${pageAttr}="${p}">${a}–${b}</button>`;
+              }).join('')}
+            </div>
+            <div class="ep-grid">
+              ${slice.map(ep => {
+                const watched = isEpisodeWatched('series', id, ep.season, ep.episode);
+                const isCur = isWatchView && currentSeason === ep.season && currentEpisode === ep.episode;
+                return `<button class="ep-num-btn ${isCur ? 'active' : (watched ? 'watched' : '')}" ${clickAttr}="${ep.season}|${ep.episode}">${ep.episode}${watched && !isCur ? ' ✓' : ''}</button>`;
+              }).join('')}
+            </div>
+          ` : `
+            <div class="ep-list">
+              ${slice.map(ep => {
+                const watched = isEpisodeWatched('series', id, ep.season, ep.episode);
+                const isCur = isWatchView && currentSeason === ep.season && currentEpisode === ep.episode;
+                return `
+                  <div class="ep-row ${isCur ? 'active' : (watched ? 'watched' : '')}" ${clickAttr}="${ep.season}|${ep.episode}">
+                    <div class="ep-row-thumb-wrap">
+                      <img class="ep-row-thumb" src="${esc(ep.thumb || item.backdrop || item.poster || FALLBACK_POSTER)}" loading="lazy" alt="" onerror="this.onerror=null;this.src='${FALLBACK_POSTER}'" />
+                      <span class="ep-row-badge">S${ep.season}·E${ep.episode}</span>
+                    </div>
+                    <div class="ep-row-info">
+                      <div class="ep-row-num">${isCur ? 'NOW PLAYING' : `EPISODE ${ep.episode}`}${watched && !isCur ? '<span class="ep-watched-dot">✓ Watched</span>' : ''}</div>
+                      <div class="ep-row-title">${esc(ep.title)}</div>
+                      ${ep.overview ? `<div class="ep-row-desc">${esc(ep.overview)}</div>` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </section>
+      `;
+    }
+    return '';
   }
 
   function renderDetail() {
@@ -1958,76 +1989,8 @@
     const playLabel = hist
       ? (d.type === 'series' ? `Resume S${hist.season} · E${hist.episode}` : d.type === 'anime' ? `Resume Ep ${hist.episode}` : 'Watch Now')
       : 'Watch Now';
-
     const playSeason = hist ? hist.season : d.season;
     const playEp = hist ? hist.episode : 1;
-
-    let episodesHtml = '';
-    if (d.type === 'anime') {
-      const totalEps = Math.max(1, Number(item.episodes) || 24);
-      const pageSize = 50;
-      const pages = Math.ceil(totalEps / pageSize);
-      const start = d.epPage * pageSize + 1;
-      const end = Math.min(totalEps, start + pageSize - 1);
-      const nums = [];
-      for (let i = start; i <= end; i++) nums.push(i);
-
-      episodesHtml = `
-        <section class="section">
-          <div class="section-header">
-            <div class="section-title">Episodes (${totalEps})</div>
-            <div class="slide-switch" style="width:118px;">
-              <div class="slide-switch-thumb" style="${d.audio === 'dub' ? 'transform:translateX(100%)' : ''}"></div>
-              <button class="slide-switch-btn ${d.audio === 'sub' ? 'active' : ''}" data-detail-audio="sub" style="padding:4px 6px;font-size:11.5px;">SUB</button>
-              <button class="slide-switch-btn ${d.audio === 'dub' ? 'active' : ''}" data-detail-audio="dub" style="padding:4px 6px;font-size:11.5px;">DUB</button>
-            </div>
-          </div>
-          ${pages > 1 ? `
-            <div class="genre-strip" style="padding-top:0;padding-bottom:8px;">
-              ${Array.from({ length: pages }, (_, p) => {
-                const a = p * pageSize + 1;
-                const b = Math.min(totalEps, a + pageSize - 1);
-                return `<button class="pill-chip ${d.epPage === p ? 'active' : ''}" data-ep-page="${p}">${a}–${b}</button>`;
-              }).join('')}
-            </div>
-          ` : ''}
-          <div class="ep-grid">
-            ${nums.map(n => {
-              const watched = isEpisodeWatched('anime', d.id, 1, n);
-              const isCur = hist && hist.episode === n;
-              return `<button class="ep-num-btn ${isCur ? 'active' : (watched ? 'watched' : '')}" data-play-ep="1|${n}">${n}${watched && !isCur ? ' ✓' : ''}</button>`;
-            }).join('')}
-          </div>
-        </section>
-      `;
-    } else if (d.type === 'series' && item.seasons) {
-      const seasonNums = Object.keys(item.seasons).map(Number).sort((a, b) => a - b);
-      const eps = item.seasons[d.season] || [];
-      episodesHtml = `
-        <section class="section">
-          <div class="section-header"><div class="section-title">Seasons & Episodes</div></div>
-          <div class="genre-strip" style="padding-top:0;padding-bottom:10px;">
-            ${seasonNums.map(sn => `<button class="pill-chip ${d.season === sn ? 'active' : ''}" data-detail-season="${sn}">Season ${sn}</button>`).join('')}
-          </div>
-          <div class="ep-list">
-            ${eps.map(ep => {
-              const watched = isEpisodeWatched('series', d.id, ep.season, ep.episode);
-              const isCur = hist && hist.season === ep.season && hist.episode === ep.episode;
-              return `
-                <div class="ep-row ${isCur ? 'active' : (watched ? 'watched' : '')}" data-play-ep="${ep.season}|${ep.episode}">
-                  <img class="ep-row-thumb" src="${esc(ep.thumb || item.backdrop || item.poster || FALLBACK_POSTER)}" loading="lazy" alt="" onerror="this.onerror=null;this.src='${FALLBACK_POSTER}'" />
-                  <div class="ep-row-info">
-                    <div class="ep-row-num">Episode ${ep.episode}${watched ? '<span class="ep-watched-dot">✓ Watched</span>' : ''}</div>
-                    <div class="ep-row-title">${esc(ep.title)}</div>
-                    ${ep.overview ? `<div class="ep-row-desc">${esc(ep.overview)}</div>` : ''}
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </section>
-      `;
-    }
 
     return `
       <div class="detail-hero">
@@ -2056,133 +2019,89 @@
         <button class="btn btn-glass" data-detail-download="${playSeason}|${playEp}">${ICONS.download} Download</button>
       </div>
 
+      ${d.type === 'anime' ? `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:0 var(--pad-x) 10px;">
+          <span style="font-size:12.5px;font-weight:700;color:var(--text-2);">Audio Track</span>
+          <div class="slide-switch" style="width:118px;">
+            <div class="slide-switch-thumb" style="${d.audio === 'dub' ? 'transform:translateX(100%)' : ''}"></div>
+            <button class="slide-switch-btn ${d.audio === 'sub' ? 'active' : ''}" data-detail-audio="sub" style="padding:4px 6px;font-size:11.5px;">SUB</button>
+            <button class="slide-switch-btn ${d.audio === 'dub' ? 'active' : ''}" data-detail-audio="dub" style="padding:4px 6px;font-size:11.5px;">DUB</button>
+          </div>
+        </div>
+      ` : ''}
+
       ${item.genres && item.genres.length ? `<div class="genre-tags">${item.genres.map(g => `<span class="genre-tag">${esc(g)}</span>`).join('')}</div>` : ''}
       ${item.description ? `<p class="detail-synopsis">${esc(item.description)}</p>` : ''}
       ${d.loading && d.type === 'series' && !item.seasons ? `<div class="empty-state" style="padding:24px;"><div class="spinner"></div></div>` : ''}
-      ${episodesHtml}
+
+      ${renderAdaptiveEpisodes({ type: d.type, id: d.id, item, currentSeason: d.season, currentEpisode: hist ? hist.episode : 1, activeEpPage: d.epPage, isWatchView: false, seasonsData: item.seasons })}
       ${item.related && item.related.length ? renderRail('More Like This', item.related) : ''}
     `;
   }
 
-  function renderWatchEpisodesSection(w, item) {
-    if (w.type === 'movie') {
-      const related = (item.related && item.related.length) ? item.related : state.cinema.movies.filter(m => String(m.id) !== String(w.id)).slice(0, 12);
-      return related.length ? renderRail('Recommended Movies', related) : '';
-    }
-
-    if (w.type === 'anime') {
-      const total = Math.max(w.episode + 2, Number(item.episodes) || 24);
-      const pageSize = 40;
-      const pages = Math.ceil(total / pageSize);
-      const curPage = Math.min(pages - 1, w.epPage || 0);
-      const start = curPage * pageSize + 1;
-      const end = Math.min(total, start + pageSize - 1);
-      const nums = [];
-      for (let i = start; i <= end; i++) nums.push(i);
-
-      return `
-        <section class="section" style="margin-top:8px;">
-          <div class="section-header">
-            <div class="section-title">Episodes (${total})</div>
-            <span class="section-tag">Ep ${w.episode} Playing</span>
-          </div>
-          ${pages > 1 ? `
-            <div class="genre-strip" style="padding-top:0;padding-bottom:8px;">
-              ${Array.from({ length: pages }, (_, p) => {
-                const a = p * pageSize + 1;
-                const b = Math.min(total, a + pageSize - 1);
-                return `<button class="pill-chip ${curPage === p ? 'active' : ''}" data-watch-ep-page="${p}">${a}–${b}</button>`;
-              }).join('')}
-            </div>
-          ` : ''}
-          <div class="ep-grid">
-            ${nums.map(n => {
-              const watched = isEpisodeWatched('anime', w.id, 1, n);
-              const isCur = w.episode === n;
-              return `<button class="ep-num-btn ${isCur ? 'active' : (watched ? 'watched' : '')}" data-watch-ep="${w.season}|${n}">${n}${watched && !isCur ? ' ✓' : ''}</button>`;
-            }).join('')}
-          </div>
-        </section>
-      `;
-    }
-
-    if (w.type === 'series' && item.seasons) {
-      const seasonNums = Object.keys(item.seasons).map(Number).sort((a, b) => a - b);
-      const eps = item.seasons[w.season] || [];
-      return `
-        <section class="section" style="margin-top:8px;">
-          <div class="section-header">
-            <div class="section-title">Episodes</div>
-            <span class="section-tag">S${w.season} · E${w.episode}</span>
-          </div>
-          <div class="genre-strip" style="padding-top:0;padding-bottom:10px;">
-            ${seasonNums.map(sn => `<button class="pill-chip ${w.season === sn ? 'active' : ''}" data-watch-season="${sn}">Season ${sn}</button>`).join('')}
-          </div>
-          <div class="ep-list">
-            ${eps.map(ep => {
-              const watched = isEpisodeWatched('series', w.id, ep.season, ep.episode);
-              const isCur = w.season === ep.season && w.episode === ep.episode;
-              return `
-                <div class="ep-row ${isCur ? 'active' : (watched ? 'watched' : '')}" data-watch-ep="${ep.season}|${ep.episode}">
-                  <img class="ep-row-thumb" src="${esc(ep.thumb || item.backdrop || item.poster || FALLBACK_POSTER)}" loading="lazy" alt="" onerror="this.onerror=null;this.src='${FALLBACK_POSTER}'" />
-                  <div class="ep-row-info">
-                    <div class="ep-row-num">Episode ${ep.episode}${watched && !isCur ? '<span class="ep-watched-dot">✓ Watched</span>' : ''}</div>
-                    <div class="ep-row-title">${esc(ep.title)}</div>
-                    ${ep.overview ? `<div class="ep-row-desc">${esc(ep.overview)}</div>` : ''}
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </section>
-      `;
-    }
-
-    return '';
-  }
-
-  function renderWatchControlsAndDrawers(w, item) {
+  function renderWatchStatusAndControlsHtml(w, item) {
     const activeSrv = w.servers[w.activeServerIndex] || null;
-    const isHls = activeSrv && activeSrv.kind === 'hls';
+    const probe = activeSrv ? w.probeMap[activeSrv.url] : null;
+    const hasEpisodes = w.type === 'anime' || w.type === 'series';
+
+    let dotClass = 'green';
+    let latencyText = '';
+    if (w.probing) { dotClass = 'probing'; latencyText = 'Selecting…'; }
+    else if (activeSrv && activeSrv.kind === 'hls') { dotClass = 'green'; latencyText = 'Direct'; }
+    else if (probe) { dotClass = !probe.reachable ? 'red' : (probe.latencyMs > 900 ? 'amber' : 'green'); latencyText = probe.reachable ? `${probe.latencyMs}ms` : ''; }
+
+    const audioBtn = w.type === 'anime'
+      ? `<button class="btn btn-glass btn-sm" data-watch-audio="${w.audio === 'sub' ? 'dub' : 'sub'}">${w.audio === 'sub' ? 'Switch DUB' : 'Switch SUB'}</button>`
+      : '';
+
+    const capBtn = (w.type === 'anime' && w.subtitles.length > 0 && activeSrv && activeSrv.kind !== 'hls')
+      ? `<button class="btn btn-glass btn-sm ${w.activeSubIdx >= 0 ? 'saved' : ''}" data-open-cc-server="1">CC Captions</button>`
+      : '';
+
+    const episodesBelow = hasEpisodes
+      ? renderAdaptiveEpisodes({ type: w.type, id: w.id, item, currentSeason: w.season, currentEpisode: w.episode, activeEpPage: w.epPage, isWatchView: true, seasonsData: item.seasons })
+      : renderRail('Recommended Movies', (item.related && item.related.length) ? item.related : state.cinema.movies.filter(m => String(m.id) !== String(w.id)).slice(0, 14));
 
     return `
+      <div class="watch-status-bar">
+        <div class="server-status-pill">
+          <span class="status-dot ${dotClass}"></span>
+          <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(activeSrv ? activeSrv.name : 'Connecting')}</span>
+          ${latencyText ? `<span class="latency-txt">· ${esc(latencyText)}</span>` : ''}
+        </div>
+        ${hasEpisodes ? `
+          <div class="watch-ep-nav">
+            ${w.episode > 1 ? `<button class="btn btn-glass btn-sm" data-step-ep="-1">${ICONS.prev} Prev</button>` : ''}
+            <button class="btn btn-accent btn-sm" data-step-ep="1">Next ${ICONS.next}</button>
+          </div>
+        ` : `<span class="latency-txt">${esc(item.runtime || 'Movie')}</span>`}
+      </div>
+
       <div class="watch-controls">
         <div class="watch-controls-main">
           <button class="btn btn-glass btn-sm ${w.drawerOpen ? 'saved' : ''}" data-toggle-servers="1">
             ${ICONS.server} Servers (${w.servers.length})
           </button>
           <button class="btn btn-accent btn-sm" data-next-server="1">${ICONS.bolt} Next Best</button>
-          ${w.type === 'anime' ? `
-            <button class="btn btn-glass btn-sm" data-watch-audio="${w.audio === 'sub' ? 'dub' : 'sub'}">
-              ${w.audio === 'sub' ? 'Switch DUB' : 'Switch SUB'}
-            </button>
-          ` : ''}
-          ${isHls && w.subtitles.length > 0 ? `
-            <button class="btn btn-glass btn-sm ${w.activeSubIdx >= 0 ? 'saved' : ''}" data-toggle-subs="1">
-              CC ${w.activeSubIdx >= 0 ? 'On' : 'Off'}
-            </button>
-          ` : ''}
-          ${isHls ? `
-            <button class="btn btn-glass btn-sm" data-cycle-speed="1">${w.playbackSpeed}×</button>
-          ` : ''}
+          ${audioBtn}
+          ${capBtn}
         </div>
         <div class="watch-controls-icons">
-          <button class="btn btn-glass btn-icon" data-reload-player="1" aria-label="Reload Stream" title="Reload">${ICONS.refresh}</button>
-          <button class="btn btn-glass btn-icon" data-watch-download="1" aria-label="Download" title="Download">${ICONS.download}</button>
+          <button class="btn btn-glass btn-icon" data-reload-player="1" aria-label="Reload">${ICONS.refresh}</button>
+          <button class="btn btn-glass btn-icon" data-watch-download="1" aria-label="Download">${ICONS.download}</button>
         </div>
       </div>
 
       ${w.drawerOpen ? `
         <div class="server-drawer">
-          <div class="server-drawer-head"><span>All Streams (${w.type === 'anime' ? 'Anime' : 'Cinema'})</span><span>Tap to switch</span></div>
+          <div class="server-drawer-head"><span>${w.type === 'anime' ? 'Dedicated Anime Servers' : 'Cinema Servers'}</span><span>Tap to switch</span></div>
           <div class="server-list">
             ${w.servers.map((srv, idx) => {
               const p = w.probeMap[srv.url];
               const isAct = idx === w.activeServerIndex;
-              let dc = 'green';
-              let ping = srv.tag;
+              let dc = 'green'; let ping = srv.tag;
               if (srv.kind === 'hls') { dc = 'green'; ping = 'Direct HLS'; }
-              else if (p) { dc = !p.reachable ? 'red' : (p.latencyMs > 900 ? 'amber' : 'green'); ping = p.reachable ? `${p.latencyMs}ms` : 'Fallback'; }
+              else if (p) { dc = !p.reachable ? 'red' : (p.latencyMs > 900 ? 'amber' : 'green'); ping = p.reachable ? `${p.latencyMs}ms` : 'Mirror'; }
               return `
                 <button class="server-card ${isAct ? 'active' : ''}" data-pick-server="${idx}">
                   <div class="server-card-top"><span class="server-name">${esc(srv.name)}</span><span class="status-dot ${dc}"></span></div>
@@ -2194,44 +2113,21 @@
         </div>
       ` : ''}
 
-      ${renderWatchEpisodesSection(w, item)}
+      ${episodesBelow}
     `;
   }
 
-  function updateWatchDrawersInPlace() {
+  function updateWatchStatusAndControlsInPlace() {
     const slot = document.getElementById('bw-watch-controls-slot');
-    if (slot) {
-      slot.innerHTML = renderWatchControlsAndDrawers(state.watch, state.watch.item || {});
-    }
+    if (slot) slot.innerHTML = renderWatchStatusAndControlsHtml(state.watch, state.watch.item || {});
     syncDockAndNavState();
   }
 
   function renderWatch() {
     const w = state.watch;
     const item = w.item || {};
-    const activeSrv = w.servers[w.activeServerIndex] || null;
-    const probe = activeSrv ? w.probeMap[activeSrv.url] : null;
     const saved = isInWatchlist(w.type, w.id);
-    const hasEpisodes = w.type === 'anime' || w.type === 'series';
-
-    const subTitle = w.type === 'series'
-      ? `Season ${w.season} · Episode ${w.episode}`
-      : (w.type === 'anime' ? `Episode ${w.episode} · ${w.audio.toUpperCase()}` : (item.year || 'Movie'));
-
-    let dotClass = 'green';
-    let latencyText = '';
-    if (w.probing) {
-      dotClass = 'probing';
-      latencyText = 'Resolving…';
-    } else if (activeSrv && activeSrv.kind === 'hls') {
-      dotClass = 'green';
-      latencyText = 'Direct';
-    } else if (probe) {
-      dotClass = !probe.reachable ? 'red' : (probe.latencyMs > 900 ? 'amber' : 'green');
-      latencyText = probe.reachable ? `${probe.latencyMs}ms` : 'Fallback';
-    }
-
-    const isHls = activeSrv && activeSrv.kind === 'hls';
+    const subTitle = w.type === 'series' ? `Season ${w.season} · Episode ${w.episode}` : (w.type === 'anime' ? `Episode ${w.episode} · ${w.audio.toUpperCase()}` : (item.year || 'Movie'));
 
     return `
       <header class="watch-header">
@@ -2244,57 +2140,17 @@
       </header>
 
       <div id="bw-player-stage" class="player-stage">
-        ${isHls && !w.probing ? `
-          <video id="bw-hls-video" class="player-video" controls playsinline autoplay crossorigin="anonymous" poster="${esc(item.backdrop || item.poster || '')}">
-            ${w.subtitles.map((sub, i) => `
-              <track kind="subtitles" label="${esc(sub.label)}" srclang="${esc(sub.lang)}" src="${esc(proxyUrl(sub.url, activeSrv.referer || ''))}" ${i === w.activeSubIdx ? 'default' : ''} />
-            `).join('')}
-          </video>
-          <button class="fullscreen-corner-btn" data-req-fullscreen="1" aria-label="Fullscreen Landscape">${ICONS.fullscreen}</button>
-        ` : (activeSrv && !w.probing ? `
-          <iframe
-            id="bw-player-frame"
-            class="player-iframe"
-            src="${esc(activeSrv.url)}"
-            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-            allowfullscreen
-            webkitallowfullscreen
-            mozallowfullscreen
-            referrerpolicy="origin"
-          ></iframe>
-        ` : '')}
-        <div id="bw-player-loader" class="player-loading ${(!w.probing && w.frameLoaded) ? 'hidden' : ''}">
-          <div class="spinner"></div>
-          <div style="font-size:13px;color:var(--text-2);font-weight:600;">
-            ${w.probing ? 'Resolving best stream…' : `Connecting ${esc(activeSrv ? activeSrv.name : '')}…`}
-          </div>
-        </div>
+        <div class="player-loading"><div class="spinner"></div><div style="font-size:13px;color:var(--text-2);font-weight:600;">Selecting best server…</div></div>
       </div>
 
-      <div class="watch-status-bar">
-        <div class="server-status-pill">
-          <span class="status-dot ${dotClass}"></span>
-          <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(activeSrv ? activeSrv.name : 'Selecting stream')}</span>
-          ${latencyText ? `<span class="latency-txt">· ${esc(latencyText)}</span>` : ''}
-        </div>
-        ${hasEpisodes ? `
-          <div class="watch-ep-nav">
-            ${w.episode > 1 ? `<button class="btn btn-glass btn-sm" data-step-ep="-1">${ICONS.prev} Prev</button>` : ''}
-            <button class="btn btn-accent btn-sm" data-step-ep="1">Next ${ICONS.next}</button>
-          </div>
-        ` : `<span class="latency-txt">${esc(item.runtime || 'Feature Film')}</span>`}
-      </div>
-
-      <div id="bw-watch-controls-slot">${renderWatchControlsAndDrawers(w, item)}</div>
+      <div id="bw-watch-controls-slot">${renderWatchStatusAndControlsHtml(w, item)}</div>
     `;
   }
 
   function renderDownloadModalHtml() {
     const m = state.downloadModal;
     if (!m.open || !m.item) return '';
-    const it = m.item;
-    const isAni = it.type === 'anime';
-
+    const it = m.item; const isAni = it.type === 'anime';
     let body = '';
     if (m.resolving) {
       body = `<div style="display:flex;align-items:center;gap:12px;padding:18px 0;"><div class="spinner"></div><span style="color:var(--text-2);font-size:13.5px;">Resolving direct ${isAni ? 'Anime' : 'Cinema'} streams…</span></div>`;
@@ -2311,15 +2167,9 @@
             <button class="slide-switch-btn ${m.audio === 'dub' ? 'active' : ''}" data-dl-audio="dub">DUB</button>
           </div>
         </div>
-        <div class="badge ${hls ? 'accent' : ''}" style="align-self:flex-start;">
-          ${hls ? '1080p Direct HLS Stream Ready' : 'Standard Embed Extractor'}
-        </div>
-        <button class="btn btn-primary" data-dl-dispatch="${esc(dlUrl)}|${esc(dlName)}|https://megaplay.buzz/|0">
-          ${ICONS.download} Download Ep ${m.episode} (${m.audio.toUpperCase()})
-        </button>
-        <button class="btn btn-glass" data-dl-batch="3">
-          ${ICONS.bolt} Queue Next 3 Episodes
-        </button>
+        <div class="badge ${hls ? 'accent' : ''}" style="align-self:flex-start;">${hls ? '1080p Direct HLS Stream Ready' : 'Standard Embed Extractor'}</div>
+        <button class="btn btn-primary" data-dl-dispatch="${esc(dlUrl)}|${esc(dlName)}|https://megaplay.buzz/|0">${ICONS.download} Download Ep ${m.episode} (${m.audio.toUpperCase()})</button>
+        <button class="btn btn-glass" data-dl-batch="3">${ICONS.bolt} Queue Next 3 Episodes</button>
       `;
     } else {
       const tracks = m.cinemaTracks || [];
@@ -2327,38 +2177,19 @@
         body = `
           <div style="font-size:12.5px;font-weight:700;color:var(--text-2);">Select Audio Track (Direct HLS)</div>
           <div style="display:flex;flex-direction:column;gap:8px;">
-            ${tracks.map(t => {
-              const name = `${formatDownloadFilename(it, m.season, m.episode, t.lang)} [${t.lang}]`;
-              return `
-                <button class="btn btn-glass" style="justify-content:space-between;" data-dl-dispatch="${esc(t.url)}|${esc(name)}|https://vidsrc.buzz/|0">
-                  <span>${esc(t.lang)}</span>
-                  <span style="color:var(--accent);font-size:12px;">HLS HD →</span>
-                </button>
-              `;
-            }).join('')}
+            ${tracks.map(t => `<button class="btn btn-glass" style="justify-content:space-between;" data-dl-dispatch="${esc(t.url)}|${esc(`${formatDownloadFilename(it, m.season, m.episode, t.lang)} [${t.lang}]`)}|https://vidsrc.buzz/|0"><span>${esc(t.lang)}</span><span style="color:var(--accent);font-size:12px;">HLS HD →</span></button>`).join('')}
           </div>
         `;
       } else {
-        const fbUrl = it.type === 'series'
-          ? `https://www.vidy.st/tv/${encodeURIComponent(it.id)}/${m.season}/${m.episode}`
-          : `https://www.vidy.st/movie/${encodeURIComponent(it.id)}`;
-        const name = formatDownloadFilename(it, m.season, m.episode, 'English');
-        body = `
-          <button class="btn btn-primary" data-dl-dispatch="${esc(fbUrl)}|${esc(name)}|https://www.vidy.st/|0">
-            ${ICONS.download} Download with DownByIt
-          </button>
-        `;
+        const fbUrl = it.type === 'series' ? `https://www.vidy.st/tv/${encodeURIComponent(it.id)}/${m.season}/${m.episode}` : `https://www.vidy.st/movie/${encodeURIComponent(it.id)}`;
+        body = `<button class="btn btn-primary" data-dl-dispatch="${esc(fbUrl)}|${esc(formatDownloadFilename(it, m.season, m.episode, 'English'))}|https://www.vidy.st/|0">${ICONS.download} Download with DownByIt</button>`;
       }
     }
-
     return `
       <div class="modal-backdrop" id="bw-dl-backdrop">
         <div class="modal-sheet">
           <div class="modal-head">
-            <div style="min-width:0;">
-              <div class="modal-title">${esc(it.title)}</div>
-              <div class="modal-sub">${isAni ? `Anime · Episode ${m.episode}` : (it.type === 'series' ? `Cinema Series · S${m.season} E${m.episode}` : `Cinema Feature Film`)}</div>
-            </div>
+            <div style="min-width:0;"><div class="modal-title">${esc(it.title)}</div><div class="modal-sub">${isAni ? `Anime · Episode ${m.episode}` : (it.type === 'series' ? `Cinema Series · S${m.season} E${m.episode}` : `Cinema Feature Film`)}</div></div>
             <button class="btn btn-glass btn-icon" id="bw-dl-close" aria-label="Close">${ICONS.close}</button>
           </div>
           ${body}
@@ -2369,18 +2200,13 @@
 
   function renderModalOnly() {
     let slot = document.getElementById('bw-modal-slot');
-    if (!slot) {
-      slot = document.createElement('div');
-      slot.id = 'bw-modal-slot';
-      document.body.appendChild(slot);
-    }
+    if (!slot) { slot = document.createElement('div'); slot.id = 'bw-modal-slot'; document.body.appendChild(slot); }
     slot.innerHTML = renderDownloadModalHtml();
   }
 
   function render() {
     const root = document.getElementById('app');
     if (!root) return;
-
     const isImmersive = state.route.startsWith('#/watch/') || state.route.startsWith('#/detail/');
     root.classList.toggle('immersive-page', isImmersive);
 
@@ -2388,8 +2214,7 @@
     else if (state.route.startsWith('#/watch/')) root.innerHTML = renderWatch();
     else if (state.route.startsWith('#/search')) {
       root.innerHTML = renderSearch();
-      const input = document.getElementById('bw-search-input');
-      if (input) input.addEventListener('input', e => onSearchInput(e.target.value));
+      document.getElementById('bw-search-input')?.addEventListener('input', e => onSearchInput(e.target.value));
     } else if (state.route.startsWith('#/watchlist')) root.innerHTML = renderWatchlist();
     else root.innerHTML = renderHome();
 
@@ -2400,274 +2225,89 @@
   /* ===================== EVENTS ============================================ */
 
   document.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-set-mode],[data-genre],[data-open-detail],[data-hero-watch],[data-hero-save],[data-hero-dot],[data-hero-open],[data-resume],[data-remove-hist],[data-offline-task],[data-open-library],[data-search-scope],[data-search-genre],[data-clear-recents],[data-quick-search],[data-wl-tab],[data-clear-history],[data-go-back],[data-detail-save],[data-detail-audio],[data-ep-page],[data-detail-season],[data-play-ep],[data-detail-download],[data-next-server],[data-toggle-servers],[data-pick-server],[data-reload-player],[data-watch-download],[data-watch-audio],[data-step-ep],[data-watch-ep],[data-watch-ep-page],[data-watch-season],[data-watch-save],[data-toggle-subs],[data-cycle-speed],[data-req-fullscreen],[data-dl-audio],[data-dl-dispatch],[data-dl-batch],#bw-search-clear,#bw-dl-close,#bw-dl-backdrop');
+    const t = e.target.closest('[data-set-mode],[data-genre],[data-open-detail],[data-hero-watch],[data-hero-save],[data-hero-dot],[data-hero-open],[data-resume],[data-remove-hist],[data-offline-task],[data-open-library],[data-search-scope],[data-search-genre],[data-clear-recents],[data-quick-search],[data-wl-tab],[data-clear-history],[data-go-back],[data-detail-save],[data-detail-audio],[data-ep-page],[data-detail-season],[data-play-ep],[data-detail-download],[data-next-server],[data-toggle-servers],[data-pick-server],[data-reload-player],[data-watch-download],[data-watch-audio],[data-step-ep],[data-watch-ep],[data-watch-ep-page],[data-watch-season],[data-watch-save],[data-open-cc-server],[data-req-fullscreen],[data-dl-audio],[data-dl-dispatch],[data-dl-batch],#bw-search-clear,#bw-dl-close,#bw-dl-backdrop');
     if (!t) return;
 
-    if (t.id === 'bw-dl-close' || (t.id === 'bw-dl-backdrop' && e.target === t)) {
-      state.downloadModal.open = false;
-      renderModalOnly();
-      syncDockAndNavState();
-      return;
-    }
-
-    if (t.id === 'bw-search-clear') {
-      const inp = document.getElementById('bw-search-input');
-      if (inp) { inp.value = ''; inp.focus(); }
-      onSearchInput('');
-      return;
-    }
-
-    if (t.dataset.removeHist) {
-      e.stopPropagation();
-      const [type, id] = t.dataset.removeHist.split('|');
-      removeHistoryEntry(type, id);
-      return;
-    }
+    if (t.id === 'bw-dl-close' || (t.id === 'bw-dl-backdrop' && e.target === t)) { state.downloadModal.open = false; renderModalOnly(); syncDockAndNavState(); return; }
+    if (t.id === 'bw-search-clear') { const inp = document.getElementById('bw-search-input'); if (inp) { inp.value = ''; inp.focus(); } onSearchInput(''); return; }
+    if (t.dataset.removeHist) { e.stopPropagation(); const [type, id] = t.dataset.removeHist.split('|'); removeHistoryEntry(type, id); return; }
 
     if (t.dataset.setMode) {
       const next = t.dataset.setMode === 'anime' ? 'anime' : 'cinema';
       if (state.mode !== next) {
-        state.mode = next;
-        state.heroIndex = 0;
-        state.selectedGenre = 'All';
-        state.genreItems = [];
-        saveJson(KEYS.MODE, next);
-        syncDockAndNavState();
-        render();
-        if (state.route.startsWith('#/search') && state.search.query.trim()) {
-          onSearchInput(state.search.query);
-        }
-        if (next === 'anime' && !state.catalogLoaded.anime) {
-          await loadAnimeCatalog();
-          if (state.route === '#/home' || state.route.startsWith('#/search')) render();
-        } else if (next === 'cinema' && !state.catalogLoaded.cinema) {
-          await loadCinemaCatalog();
-          if (state.route === '#/home' || state.route.startsWith('#/search')) render();
-        }
+        state.mode = next; state.heroIndex = 0; state.selectedGenre = 'All'; state.genreItems = [];
+        saveJson(KEYS.MODE, next); syncDockAndNavState(); render();
+        if (state.route.startsWith('#/search') && state.search.query.trim()) onSearchInput(state.search.query);
+        if (next === 'anime' && !state.catalogLoaded.anime) { await loadAnimeCatalog(); if (state.route === '#/home' || state.route.startsWith('#/search')) render(); }
+        else if (next === 'cinema' && !state.catalogLoaded.cinema) { await loadCinemaCatalog(); if (state.route === '#/home' || state.route.startsWith('#/search')) render(); }
         startHeroTimer();
       }
       return;
     }
 
     if (t.dataset.genre) { loadGenreItems(t.dataset.genre); return; }
-
-    if (t.dataset.heroDot != null) {
-      e.stopPropagation();
-      state.heroIndex = Number(t.dataset.heroDot) || 0;
-      const slot = document.getElementById('bw-hero-slot');
-      if (slot) slot.innerHTML = renderHeroCard();
-      startHeroTimer();
-      return;
-    }
+    if (t.dataset.heroDot != null) { e.stopPropagation(); state.heroIndex = Number(t.dataset.heroDot) || 0; const s = document.getElementById('bw-hero-slot'); if (s) s.innerHTML = renderHeroCard(); startHeroTimer(); return; }
 
     if (t.dataset.heroWatch) {
-      e.stopPropagation();
-      const [type, id] = t.dataset.heroWatch.split('|');
-      const hist = getHistoryFor(type, id);
-      const a = type === 'anime' ? ((hist && hist.audio) || state.prefAnimeAudio) : 'sub';
-      const qs = hist ? `?s=${hist.season}&e=${hist.episode}&a=${a}` : `?a=${a}`;
-      navigate(`#/watch/${encodeURIComponent(type)}/${encodeURIComponent(id)}${qs}`);
+      e.stopPropagation(); const [type, id] = t.dataset.heroWatch.split('|'); const h = getHistoryFor(type, id);
+      const a = type === 'anime' ? ((h && h.audio) || state.prefAnimeAudio) : 'sub';
+      navigate(`#/watch/${encodeURIComponent(type)}/${encodeURIComponent(id)}${h ? `?s=${h.season}&e=${h.episode}&a=${a}` : `?a=${a}`}`);
       return;
     }
+    if (t.dataset.heroSave) { e.stopPropagation(); const [type, id] = t.dataset.heroSave.split('|'); const it = state.itemCache.get(cacheKey(type, id)); if (it) toggleWatchlist(it); return; }
+    if (t.dataset.heroOpen) { const [type, id] = t.dataset.heroOpen.split('|'); navigate(`#/detail/${encodeURIComponent(type)}/${encodeURIComponent(id)}`); return; }
+    if (t.dataset.openDetail) { const [type, id] = t.dataset.openDetail.split('|'); navigate(`#/detail/${encodeURIComponent(type)}/${encodeURIComponent(id)}`); return; }
+    if (t.dataset.resume) { const [type, id, s, ep, audio] = t.dataset.resume.split('|'); navigate(`#/watch/${encodeURIComponent(type)}/${encodeURIComponent(id)}?s=${s}&e=${ep}&a=${audio || state.prefAnimeAudio}`); return; }
+    if (t.dataset.offlineTask) { if (t.dataset.offlineDone === '1' && window.DownByIt?.openFile) window.DownByIt.openFile(t.dataset.offlineTask); else window.DownByIt?.openNativeTab?.('files'); return; }
+    if (t.dataset.openLibrary) { window.DownByIt?.openNativeTab?.('files'); return; }
 
-    if (t.dataset.heroSave) {
-      e.stopPropagation();
-      const [type, id] = t.dataset.heroSave.split('|');
-      const it = state.itemCache.get(cacheKey(type, id));
-      if (it) toggleWatchlist(it);
-      return;
-    }
-
-    if (t.dataset.heroOpen) {
-      const [type, id] = t.dataset.heroOpen.split('|');
-      navigate(`#/detail/${encodeURIComponent(type)}/${encodeURIComponent(id)}`);
-      return;
-    }
-
-    if (t.dataset.openDetail) {
-      const [type, id] = t.dataset.openDetail.split('|');
-      navigate(`#/detail/${encodeURIComponent(type)}/${encodeURIComponent(id)}`);
-      return;
-    }
-
-    if (t.dataset.resume) {
-      const [type, id, s, ep, audio] = t.dataset.resume.split('|');
-      navigate(`#/watch/${encodeURIComponent(type)}/${encodeURIComponent(id)}?s=${s}&e=${ep}&a=${audio || state.prefAnimeAudio}`);
-      return;
-    }
-
-    if (t.dataset.offlineTask) {
-      if (t.dataset.offlineDone === '1' && window.DownByIt && window.DownByIt.openFile) window.DownByIt.openFile(t.dataset.offlineTask);
-      else if (window.DownByIt && window.DownByIt.openNativeTab) window.DownByIt.openNativeTab('files');
-      return;
-    }
-
-    if (t.dataset.openLibrary) {
-      if (window.DownByIt && window.DownByIt.openNativeTab) window.DownByIt.openNativeTab('files');
-      return;
-    }
-
-    if (t.dataset.searchScope) {
-      if (state.mode === 'anime') state.search.animeScope = t.dataset.searchScope;
-      else state.search.cinemaScope = t.dataset.searchScope;
-      render();
-      if (state.search.query.trim()) onSearchInput(state.search.query);
-      return;
-    }
-
-    if (t.dataset.searchGenre) {
-      selectSearchGenre(t.dataset.searchGenre);
-      return;
-    }
-
-    if (t.dataset.clearRecents) {
-      if (state.mode === 'anime') { state.recentsAnime = []; saveJson(KEYS.RECENTS_ANIME, []); }
-      else { state.recentsCinema = []; saveJson(KEYS.RECENTS_CINEMA, []); }
-      updateSearchResultsDom();
-      toast('Search history cleared');
-      return;
-    }
-
-    if (t.dataset.quickSearch) {
-      state.search.query = t.dataset.quickSearch;
-      render();
-      onSearchInput(t.dataset.quickSearch);
-      return;
-    }
-
+    if (t.dataset.searchScope) { if (state.mode === 'anime') state.search.animeScope = t.dataset.searchScope; else state.search.cinemaScope = t.dataset.searchScope; render(); if (state.search.query.trim()) onSearchInput(state.search.query); return; }
+    if (t.dataset.searchGenre) { selectSearchGenre(t.dataset.searchGenre); return; }
+    if (t.dataset.clearRecents) { if (state.mode === 'anime') { state.recentsAnime = []; saveJson(KEYS.RECENTS_ANIME, []); } else { state.recentsCinema = []; saveJson(KEYS.RECENTS_CINEMA, []); } updateSearchResultsDom(); toast('Search history cleared'); return; }
+    if (t.dataset.quickSearch) { state.search.query = t.dataset.quickSearch; render(); onSearchInput(t.dataset.quickSearch); return; }
     if (t.dataset.wlTab) { state.watchlistTab = t.dataset.wlTab; render(); return; }
-
-    if (t.dataset.clearHistory) {
-      if (state.mode === 'anime') { state.historyAnime = []; saveJson(KEYS.HIST_ANIME, []); }
-      else { state.historyCinema = []; saveJson(KEYS.HIST_CINEMA, []); }
-      toast('Watch history cleared');
-      render();
-      return;
-    }
+    if (t.dataset.clearHistory) { if (state.mode === 'anime') { state.historyAnime = []; saveJson(KEYS.HIST_ANIME, []); } else { state.historyCinema = []; saveJson(KEYS.HIST_CINEMA, []); } toast('Watch history cleared'); render(); return; }
 
     if (t.dataset.goBack) { window.__downByItBack(); return; }
     if (t.dataset.detailSave) { toggleWatchlist(state.detail.item); return; }
-
-    if (t.dataset.detailAudio) {
-      state.detail.audio = t.dataset.detailAudio === 'dub' ? 'dub' : 'sub';
-      state.prefAnimeAudio = state.detail.audio;
-      saveJson(KEYS.PREF_ANIME_AUDIO, state.prefAnimeAudio);
-      render();
-      return;
-    }
-
+    if (t.dataset.detailAudio) { state.detail.audio = t.dataset.detailAudio === 'dub' ? 'dub' : 'sub'; state.prefAnimeAudio = state.detail.audio; saveJson(KEYS.PREF_ANIME_AUDIO, state.prefAnimeAudio); render(); return; }
     if (t.dataset.epPage != null) { state.detail.epPage = Number(t.dataset.epPage) || 0; render(); return; }
-    if (t.dataset.detailSeason != null) { state.detail.season = Number(t.dataset.detailSeason) || 1; render(); return; }
-
-    if (t.dataset.playEp) {
-      const [s, ep] = t.dataset.playEp.split('|').map(Number);
-      navigate(`#/watch/${encodeURIComponent(state.detail.type)}/${encodeURIComponent(state.detail.id)}?s=${s || 1}&e=${ep || 1}&a=${state.detail.audio}`);
-      return;
-    }
-
-    if (t.dataset.detailDownload) {
-      const [s, ep] = t.dataset.detailDownload.split('|').map(Number);
-      openBetterWorkDownloadSheet(state.detail.item, s || 1, ep || 1, state.detail.audio);
-      return;
-    }
+    if (t.dataset.detailSeason != null) { state.detail.season = Number(t.dataset.detailSeason) || 1; state.detail.epPage = 0; render(); return; }
+    if (t.dataset.playEp) { const [s, ep] = t.dataset.playEp.split('|').map(Number); navigate(`#/watch/${encodeURIComponent(state.detail.type)}/${encodeURIComponent(state.detail.id)}?s=${s || 1}&e=${ep || 1}&a=${state.detail.audio}`); return; }
+    if (t.dataset.detailDownload) { const [s, ep] = t.dataset.detailDownload.split('|').map(Number); openBetterWorkDownloadSheet(state.detail.item, s || 1, ep || 1, state.detail.audio); return; }
 
     if (t.dataset.nextServer) { nextBestServer(); return; }
     if (t.dataset.reqFullscreen) { requestPlayerFullscreen(); return; }
-
-    if (t.dataset.toggleServers) {
-      state.watch.drawerOpen = !state.watch.drawerOpen;
-      updateWatchDrawersInPlace();
-      return;
-    }
-
+    if (t.dataset.toggleServers) { state.watch.drawerOpen = !state.watch.drawerOpen; updateWatchStatusAndControlsInPlace(); return; }
     if (t.dataset.pickServer != null) { selectWatchServer(Number(t.dataset.pickServer)); return; }
+    if (t.dataset.reloadPlayer) { state.watch.frameLoaded = false; mountActivePlayer(); toast('Reloading stream…'); return; }
+    if (t.dataset.watchDownload) { openBetterWorkDownloadSheet(state.watch.item, state.watch.season, state.watch.episode, state.watch.audio); return; }
 
-    if (t.dataset.reloadPlayer) {
-      state.watch.frameLoaded = false;
-      render();
-      mountActivePlayer();
+    if (t.dataset.openCcServer) {
+      const hlsIdx = state.watch.servers.findIndex(s => s.kind === 'hls');
+      if (hlsIdx >= 0) {
+        state.prefCaptions = true; saveJson(KEYS.PREF_CAPTIONS, true);
+        state.watch.activeSubIdx = 0;
+        selectWatchServer(hlsIdx);
+        toast('Captions enabled');
+      } else { toast('No captions track for this episode'); }
       return;
     }
 
-    if (t.dataset.watchDownload) {
-      openBetterWorkDownloadSheet(state.watch.item, state.watch.season, state.watch.episode, state.watch.audio);
-      return;
-    }
-
-    if (t.dataset.dlAudio) {
-      const nextAud = t.dataset.dlAudio === 'dub' ? 'dub' : 'sub';
-      state.prefAnimeAudio = nextAud;
-      saveJson(KEYS.PREF_ANIME_AUDIO, nextAud);
-      openBetterWorkDownloadSheet(state.downloadModal.item, state.downloadModal.season, state.downloadModal.episode, nextAud);
-      return;
-    }
-
-    if (t.dataset.dlDispatch) {
-      const [url, title, ref, quickFlag] = t.dataset.dlDispatch.split('|');
-      const item = state.downloadModal.item;
-      state.downloadModal.open = false;
-      syncDockAndNavState();
-      renderModalOnly();
-      dispatchDownloadToDownByIt(url, title, item ? (item.poster || item.backdrop) : '', ref, quickFlag === '1');
-      return;
-    }
-
+    if (t.dataset.dlAudio) { const n = t.dataset.dlAudio === 'dub' ? 'dub' : 'sub'; state.prefAnimeAudio = n; saveJson(KEYS.PREF_ANIME_AUDIO, n); openBetterWorkDownloadSheet(state.downloadModal.item, state.downloadModal.season, state.downloadModal.episode, n); return; }
+    if (t.dataset.dlDispatch) { const [url, title, ref, q] = t.dataset.dlDispatch.split('|'); const item = state.downloadModal.item; state.downloadModal.open = false; syncDockAndNavState(); renderModalOnly(); dispatchDownloadToDownByIt(url, title, item ? (item.poster || item.backdrop) : '', ref, q === '1'); return; }
     if (t.dataset.dlBatch) { queueNextAnimeEpisodes(Number(t.dataset.dlBatch) || 3); return; }
-
-    if (t.dataset.toggleSubs) {
-      state.watch.activeSubIdx = state.watch.activeSubIdx >= 0 ? -1 : 0;
-      const vid = document.getElementById('bw-hls-video');
-      if (vid && vid.textTracks) {
-        for (let i = 0; i < vid.textTracks.length; i++) {
-          vid.textTracks[i].mode = (i === state.watch.activeSubIdx) ? 'showing' : 'hidden';
-        }
-      }
-      updateWatchDrawersInPlace();
-      return;
-    }
-
-    if (t.dataset.cycleSpeed) {
-      const speeds = [1, 1.25, 1.5, 2, 0.75];
-      const next = speeds[(speeds.indexOf(state.watch.playbackSpeed) + 1) % speeds.length];
-      state.watch.playbackSpeed = next;
-      const vid = document.getElementById('bw-hls-video');
-      if (vid) vid.playbackRate = next;
-      t.textContent = `${next}×`;
-      return;
-    }
 
     if (t.dataset.watchAudio) {
       const nextAudio = t.dataset.watchAudio === 'dub' ? 'dub' : 'sub';
-      state.prefAnimeAudio = nextAudio;
-      saveJson(KEYS.PREF_ANIME_AUDIO, nextAudio);
+      state.prefAnimeAudio = nextAudio; saveJson(KEYS.PREF_ANIME_AUDIO, nextAudio);
       navigate(`#/watch/${encodeURIComponent(state.watch.type)}/${encodeURIComponent(state.watch.id)}?s=${state.watch.season}&e=${state.watch.episode}&a=${nextAudio}`);
       return;
     }
-
-    if (t.dataset.watchEpPage != null) {
-      state.watch.epPage = Number(t.dataset.watchEpPage) || 0;
-      updateWatchDrawersInPlace();
-      return;
-    }
-
-    if (t.dataset.stepEp) {
-      const nextEp = Math.max(1, state.watch.episode + (Number(t.dataset.stepEp) || 0));
-      navigate(`#/watch/${encodeURIComponent(state.watch.type)}/${encodeURIComponent(state.watch.id)}?s=${state.watch.season}&e=${nextEp}&a=${state.watch.audio}`);
-      return;
-    }
-
-    if (t.dataset.watchEp) {
-      const [s, ep] = t.dataset.watchEp.split('|').map(Number);
-      navigate(`#/watch/${encodeURIComponent(state.watch.type)}/${encodeURIComponent(state.watch.id)}?s=${s || 1}&e=${ep || 1}&a=${state.watch.audio}`);
-      return;
-    }
-
-    if (t.dataset.watchSeason) {
-      state.watch.season = Number(t.dataset.watchSeason) || 1;
-      updateWatchDrawersInPlace();
-      return;
-    }
-
+    if (t.dataset.watchEpPage != null) { state.watch.epPage = Number(t.dataset.watchEpPage) || 0; updateWatchStatusAndControlsInPlace(); return; }
+    if (t.dataset.stepEp) { const nextEp = Math.max(1, state.watch.episode + (Number(t.dataset.stepEp) || 0)); navigate(`#/watch/${encodeURIComponent(state.watch.type)}/${encodeURIComponent(state.watch.id)}?s=${state.watch.season}&e=${nextEp}&a=${state.watch.audio}`); return; }
+    if (t.dataset.watchEp) { const [s, ep] = t.dataset.watchEp.split('|').map(Number); navigate(`#/watch/${encodeURIComponent(state.watch.type)}/${encodeURIComponent(state.watch.id)}?s=${s || 1}&e=${ep || 1}&a=${state.watch.audio}`); return; }
+    if (t.dataset.watchSeason) { state.watch.season = Number(t.dataset.watchSeason) || 1; state.watch.epPage = 0; updateWatchStatusAndControlsInPlace(); return; }
     if (t.dataset.watchSave) {
       const curItem = state.watch.item;
       if (curItem) {
@@ -2678,29 +2318,21 @@
         else { list.unshift({ ...curItem }); toast('Added to My List'); }
         saveJson(isAni ? KEYS.WL_ANIME : KEYS.WL_CINEMA, list);
         const btn = document.getElementById('bw-watch-save-btn');
-        if (btn) {
-          const savedNow = isInWatchlist(curItem.type, curItem.id);
-          btn.classList.toggle('saved', savedNow);
-          btn.innerHTML = savedNow ? ICONS.check : ICONS.plus;
-        }
+        if (btn) { const savedNow = isInWatchlist(curItem.type, curItem.id); btn.classList.toggle('saved', savedNow); btn.innerHTML = savedNow ? ICONS.check : ICONS.plus; }
       }
       return;
     }
   });
 
   function boot() {
-    if (window.DownByIt && window.DownByIt.getDownloads) {
-      state.downloads = window.DownByIt.getDownloads();
-    }
+    if (window.DownByIt && window.DownByIt.getDownloads) state.downloads = window.DownByIt.getDownloads();
     syncDockAndNavState();
     handleRouteChange();
   }
 
   window.addEventListener('hashchange', handleRouteChange);
   window.addEventListener('downbyit-ready', () => {
-    if (window.DownByIt && window.DownByIt.getDownloads) {
-      state.downloads = window.DownByIt.getDownloads();
-    }
+    if (window.DownByIt && window.DownByIt.getDownloads) state.downloads = window.DownByIt.getDownloads();
     syncDockAndNavState();
   });
 
