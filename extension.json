@@ -2,15 +2,16 @@
   "schemaVersion": 1,
   "id": "better-work",
   "name": "Better Work",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "Better Work",
-  "description": "True OLED Cinema & Anime streaming theater with dedicated Cinema/Anime switcher, parallel fastest-server auto-selector, fuzzy search, My List, and native DownByIt downloads.",
-  "icon": "icon.svg",
+  "description": "True OLED Cinema & Anime player with seamless Cinema/Anime switcher, direct ad-free HLS playback, multi-server auto-failover, fuzzy search, Wishlist, and native DownByIt downloads.",
+  "icon": "icon.png",
   "entry": "index.html",
   "files": [
     "index.html",
     "styles.css",
     "app.js",
+    "icon.png",
     "icon.svg"
   ],
   "filesTabTitle": "Library",
@@ -19,7 +20,7 @@
     "isDark": true,
     "background": "#000000",
     "surface": "#0C0C0F",
-    "surfaceSecondary": "#19191F",
+    "surfaceSecondary": "#18181E",
     "accent": "#00D4FF",
     "labelPrimary": "#FFFFFF",
     "labelSecondary": "#9E9EAA"
