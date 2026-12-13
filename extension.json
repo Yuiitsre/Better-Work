@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "better-work",
   "name": "Better Work",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "Better Work",
-  "description": "True OLED Movies, Series & Anime cinema experience with unified search, multi-server streaming, and native DownByIt downloads.",
+  "description": "True OLED Cinema & Anime streaming theater with dedicated Cinema/Anime switcher, parallel fastest-server auto-selector, fuzzy search, My List, and native DownByIt downloads.",
   "icon": "icon.svg",
   "entry": "index.html",
   "files": [
@@ -18,11 +18,11 @@
   "theme": {
     "isDark": true,
     "background": "#000000",
-    "surface": "#0E0E11",
-    "surfaceSecondary": "#1B1B20",
+    "surface": "#0C0C0F",
+    "surfaceSecondary": "#19191F",
     "accent": "#00D4FF",
     "labelPrimary": "#FFFFFF",
-    "labelSecondary": "#A6A6B2"
+    "labelSecondary": "#9E9EAA"
   },
   "navigation": [
     {
@@ -38,6 +38,13 @@
       "icon": "search",
       "kind": "extension_view",
       "route": "#/search"
+    },
+    {
+      "id": "watchlist",
+      "label": "My List",
+      "icon": "bookmark",
+      "kind": "extension_view",
+      "route": "#/watchlist"
     },
     {
       "id": "files",
